@@ -1,0 +1,2 @@
+std QAT W4A8, seed 0: PTQ start val macro AUROC 0.9162
+epoch  1/10  train 0.0652  val macro AUROC 0.9119  464s

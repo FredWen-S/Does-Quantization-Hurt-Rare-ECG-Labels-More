@@ -1,2 +1,7 @@
 data loaded in 11s: train (17418, 12, 1000), val 2183, test 2198, 71 labels, scaler mean -0.0008 std 0.2351
 xresnet1d101: 1.88 M parameters, 136 steps/epoch on cpu
+epoch  1/50  train 0.7966  val loss 0.7084  val macro AUROC 0.5553  349s
+epoch  2/50  train 0.5301  val loss 0.3043  val macro AUROC 0.6298  278s
+epoch  3/50  train 0.1930  val loss 0.1143  val macro AUROC 0.7112  250s
+epoch  4/50  train 0.1125  val loss 0.0968  val macro AUROC 0.7472  437s
+epoch  5/50  train 0.1003  val loss 0.0918  val macro AUROC 0.7881  431s

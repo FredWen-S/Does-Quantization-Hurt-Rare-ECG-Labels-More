@@ -2,3 +2,5 @@
 runs/
 __pycache__/
 *.zip
+deploy/android/out/
+deploy/android/.build/

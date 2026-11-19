@@ -2,3 +2,15 @@ BN folding check: max |p_folded - p_fp32| on 256 test records = 1.97e-06
 calibration: 512 training records -> 3584 windows
 groups (evaluable on test): {'low': 15, 'mid': 24, 'high': 10, 'low_total': 37}
 w8a8: test macro AUROC 0.9203 (FP32 0.9226), G = +0.0019 [-0.0043, +0.0073]  [259s]
+w4a8: test macro AUROC 0.9148 (FP32 0.9226), G = -0.0029 [-0.0107, +0.0042]  [274s]
+w2a8: test macro AUROC 0.7884 (FP32 0.9226), G = +0.0806 [+0.0503, +0.1142]  [246s]
+# PTQ sweep: fp32_s0_cpu (test fold, 2000 paired bootstrap resamples)
+
+FP32 test macro AUROC 0.9226, weights 7.17 MB. Weight range: mse; activations 8-bit per tensor; first/last layer kept at 8 bits: False.
+Evaluable labels: low 15 of 37, mid 24, high 10. Drops are FP32 minus quantized (positive = worse); G = low drop - high drop.
+
+| config | MB | macro AUROC | macro drop | low drop | mid drop | high drop | G |
+|---|---|---|---|---|---|---|---|
+| w8a8 | 1.87 | 0.9203 | +0.0024 [-0.0002, +0.0049] | +0.0035 [-0.0026, +0.0089] | +0.0024 [+0.0007, +0.0042] | +0.0016 [+0.0004, +0.0028] | **+0.0019 [-0.0043, +0.0073]** |
+| w4a8 | 0.98 | 0.9148 | +0.0078 [+0.0038, +0.0118] | +0.0042 [-0.0036, +0.0113] | +0.0111 [+0.0082, +0.0141] | +0.0071 [+0.0050, +0.0091] | **-0.0029 [-0.0107, +0.0042]** |
+| w2a8 | 0.54 | 0.7884 | +0.1342 [+0.1193, +0.1513] | +0.1914 [+0.1610, +0.2240] | +0.1588 [+0.1466, +0.1714] | +0.1108 [+0.1033, +0.1183] | **+0.0806 [+0.0503, +0.1142]** |
