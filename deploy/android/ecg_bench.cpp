@@ -10,7 +10,8 @@
 //       Prints one CSV line:
 //       model,threads,spin,iters,mean_ms,median_ms,p5_ms,p95_ms,cv,load_ms,peak_rss_MB
 //
-// Peak RSS is VmHWM from /proc/self/status at exit (whole process, includes the ORT library).
+// Peak RSS is VmHWM from /proc/self/status at exit (whole process, includes the ORT library). In
+// bench mode only the first R records (default 100, 8.4 MB) are read; in eval mode the whole file is.
 #include <onnxruntime_cxx_api.h>
 
 #include <algorithm>
@@ -33,14 +34,18 @@ double now_ms() {
   return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 }
 
-std::vector<float> read_floats(const char* path) {
+// Reads at most max_records records (all if 0). Bench mode reads only what it cycles over, so the
+// reported peak RSS is the model plus a few MB of input, not the whole 185 MB test file.
+std::vector<float> read_floats(const char* path, size_t max_records = 0) {
   std::ifstream f(path, std::ios::binary | std::ios::ate);
   if (!f) { std::fprintf(stderr, "cannot open %s\n", path); std::exit(2); }
   size_t bytes = f.tellg();
-  if (bytes % (kRecordFloats * sizeof(float)) != 0) {
+  const size_t rec_bytes = kRecordFloats * sizeof(float);
+  if (bytes % rec_bytes != 0) {
     std::fprintf(stderr, "%s: size %zu is not a whole number of records\n", path, bytes);
     std::exit(2);
   }
+  if (max_records && bytes > max_records * rec_bytes) bytes = max_records * rec_bytes;
   std::vector<float> v(bytes / sizeof(float));
   f.seekg(0);
   f.read(reinterpret_cast<char*>(v.data()), bytes);
@@ -87,7 +92,8 @@ int main(int argc, char** argv) {
   Ort::Session session(env, model_path, so);
   const double load_ms = now_ms() - t0;
 
-  std::vector<float> data = read_floats(argv[3]);
+  const size_t bench_records = std::atoi(arg(argc, argv, "--records", "100"));
+  std::vector<float> data = read_floats(argv[3], mode == "bench" ? bench_records : 0);
   const size_t n_records = data.size() / kRecordFloats;
   auto mem = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
   const std::array<int64_t, 3> shape{kWin, kLeads, kLen};
@@ -120,7 +126,7 @@ int main(int argc, char** argv) {
   if (mode == "bench") {
     const int warmup = std::atoi(arg(argc, argv, "--warmup", "20"));
     const int iters = std::atoi(arg(argc, argv, "--iters", "200"));
-    const size_t records = std::min<size_t>(n_records, std::atoi(arg(argc, argv, "--records", "100")));
+    const size_t records = std::min<size_t>(n_records, bench_records);
     for (int i = 0; i < warmup; ++i) run_record(i % records);
     std::vector<double> ms(iters);
     for (int i = 0; i < iters; ++i) {

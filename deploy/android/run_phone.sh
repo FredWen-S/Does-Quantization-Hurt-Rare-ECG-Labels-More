@@ -14,6 +14,8 @@ THREADS="${THREADS:-1 4 8}"
 ITERS="${ITERS:-200}"
 mkdir -p "$OUT"
 export MSYS_NO_PATHCONV=1   # keep /data/... paths intact under Git Bash
+# ...which also stops /c/... host paths being converted for the Windows adb.exe: convert those by hand
+lp() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
 
 [ "$("$ADB" get-state 2>/dev/null)" = "device" ] || { echo "no phone over adb"; exit 1; }
 {
@@ -26,8 +28,10 @@ export MSYS_NO_PATHCONV=1   # keep /data/... paths intact under Git Bash
 } | tee "$OUT/device.txt"
 
 "$ADB" shell mkdir -p $D
-"$ADB" push -q "$HERE/out/ecg_bench" "$HERE/out/libonnxruntime.so" \
-  "$RUN/deploy/model_fp32.onnx" "$RUN/deploy/model_int8.onnx" "$RUN/deploy/test_windows.bin" $D/
+for f in "$HERE/out/ecg_bench" "$HERE/out/libonnxruntime.so" \
+         "$RUN/deploy/model_fp32.onnx" "$RUN/deploy/model_int8.onnx" "$RUN/deploy/test_windows.bin"; do
+  "$ADB" push -q "$(lp "$f")" $D/
+done
 "$ADB" shell chmod 755 $D/ecg_bench
 temp() { "$ADB" shell cat /sys/class/power_supply/battery/temp; }
 
@@ -35,7 +39,7 @@ temp() { "$ADB" shell cat /sys/class/power_supply/battery/temp; }
 for m in int8 fp32; do
   "$ADB" shell "cd $D && ./ecg_bench model_$m.onnx eval test_windows.bin logits_$m.bin --threads 4" \
     | tee "$OUT/eval_$m.txt"
-  "$ADB" pull -q $D/logits_$m.bin "$OUT/phone_${m}_logits.bin"
+  "$ADB" pull -q $D/logits_$m.bin "$(lp "$OUT")/phone_${m}_logits.bin"
 done
 
 # 2. latency per 10 s record (batch of 7 windows); alternate models, cool down between runs
