@@ -23,7 +23,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from ecgq.data import PTBXL, random_crops, windows
+from ecgq.data import PTBXL, random_crops
+from ecgq.infer import predict
 from ecgq.metrics import per_label_auroc
 from ecgq.model import xresnet1d101
 
@@ -33,18 +34,6 @@ def set_seed(seed):
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
-
-
-@torch.no_grad()
-def predict(model, x, device, bs=512):
-    """Window-max sigmoid scores for full 10 s records x: (N, 12, T)."""
-    model.eval()
-    out = []
-    for i in range(0, len(x), bs):
-        w, n = windows(x[i:i + bs].to(device, non_blocking=True))
-        logits = model(w).float().view(-1, n, model[-1][-1].out_features)
-        out.append(torch.sigmoid(logits).amax(dim=1).cpu())
-    return torch.cat(out).numpy()
 
 
 def main():
