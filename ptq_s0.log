@@ -1,0 +1,4 @@
+BN folding check: max |p_folded - p_fp32| on 256 test records = 1.97e-06
+calibration: 512 training records -> 3584 windows
+groups (evaluable on test): {'low': 15, 'mid': 24, 'high': 10, 'low_total': 37}
+w8a8: test macro AUROC 0.9203 (FP32 0.9226), G = +0.0019 [-0.0043, +0.0073]  [259s]

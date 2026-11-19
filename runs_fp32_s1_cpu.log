@@ -1,0 +1,2 @@
+data loaded in 11s: train (17418, 12, 1000), val 2183, test 2198, 71 labels, scaler mean -0.0008 std 0.2351
+xresnet1d101: 1.88 M parameters, 136 steps/epoch on cpu

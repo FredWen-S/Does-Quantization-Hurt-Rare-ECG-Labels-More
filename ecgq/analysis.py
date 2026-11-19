@@ -67,3 +67,36 @@ def gap_report(y, p_ref, p_q, g, n_boot=2000, seed=0):
         boot["macro_drop"].append(np.nanmean(dall))
     ci = {k: [float(np.percentile(v, 2.5)), float(np.percentile(v, 97.5))] for k, v in boot.items()}
     return {"point": point, "ci95": ci, "per_label_drop": d.tolist(), "n_boot": n_boot}
+
+
+def paired_gap_difference(y, p_ref, p_a, p_b, g, n_boot=2000, seed=0):
+    """Compare two quantized models a and b against the same FP32 reference on the same resamples.
+
+    Returns point estimates and 95% CIs for G_a, G_b, G_a - G_b, and the difference in mean low-group
+    drop and in macro drop (a minus b). With a = standard QAT and b = class-balanced QAT, a positive
+    G_a - G_b means class balancing shrank the rare-label gap.
+    """
+    cols = np.concatenate([g["low"], g["high"]])
+    nl = len(g["low"])
+
+    def stats(yy, pr, pa, pb):
+        ar = _auroc_cols(yy[:, cols], pr[:, cols])
+        da = ar - _auroc_cols(yy[:, cols], pa[:, cols])
+        db = ar - _auroc_cols(yy[:, cols], pb[:, cols])
+        Ga = np.nanmean(da[:nl]) - np.nanmean(da[nl:])
+        Gb = np.nanmean(db[:nl]) - np.nanmean(db[nl:])
+        mr = _auroc_cols(yy, pr)
+        macro_a, macro_b = np.nanmean(mr - _auroc_cols(yy, pa)), np.nanmean(mr - _auroc_cols(yy, pb))
+        return {"G_a": Ga, "G_b": Gb, "G_a_minus_G_b": Ga - Gb,
+                "low_drop_a_minus_b": np.nanmean(da[:nl]) - np.nanmean(db[:nl]),
+                "macro_drop_a_minus_b": macro_a - macro_b}
+
+    point = {k: float(v) for k, v in stats(y, p_ref, p_a, p_b).items()}
+    rng = np.random.default_rng(seed)
+    samples = {k: [] for k in point}
+    for _ in range(n_boot):
+        i = rng.integers(0, len(y), len(y))
+        for k, v in stats(y[i], p_ref[i], p_a[i], p_b[i]).items():
+            samples[k].append(v)
+    ci = {k: [float(np.percentile(v, 2.5)), float(np.percentile(v, 97.5))] for k, v in samples.items()}
+    return {"point": point, "ci95": ci, "n_boot": n_boot}

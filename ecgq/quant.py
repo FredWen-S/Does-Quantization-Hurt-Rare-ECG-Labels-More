@@ -8,7 +8,10 @@ Scheme, following Nagel et al. 2021 (white paper, sections 2-3):
     squared quantization error over a grid of 100 clip ratios ("mse", default; matters below 8 bits).
   * Activations: asymmetric, per tensor, a bits, quantized at the INPUT of every conv and linear
     layer. Ranges come from min/max over a calibration set.
-  * Every fake-quant uses the straight-through estimator, so the same modules serve QAT later.
+  * Every fake-quant uses the straight-through estimator. For QAT, `QuantLayer.enable_qat()` turns
+    the per-channel weight scale into a learnable parameter trained with LSQ (Esser et al. 2020),
+    initialised from the PTQ scale. BN stays statically folded during QAT (white paper, sec. 4.2).
+    Activation ranges stay fixed at their calibrated values.
 
 Simplification relative to a real INT8 kernel: residual additions, pooling and the output logits stay
 in floating point; only the inputs and weights of conv/linear layers are quantized.
@@ -24,6 +27,21 @@ def fake_quant(x, scale, zero, qmin, qmax):
     q = torch.clamp(torch.round(x / scale) + zero, qmin, qmax)
     xq = (q - zero) * scale
     return x + (xq - x).detach()  # straight-through estimator
+
+
+def _grad_scale(x, g):
+    """Identity in the forward pass, gradient multiplied by g (LSQ, Esser et al. 2020)."""
+    return (x - x * g).detach() + x * g
+
+
+def _round_ste(x):
+    return (torch.round(x) - x).detach() + x
+
+
+def lsq_quant(x, scale, qmin, qmax, g):
+    """Symmetric fake-quant with a learnable scale (LSQ): gradients reach both x and scale."""
+    s = _grad_scale(scale, g)
+    return torch.clamp(_round_ste(x / s), qmin, qmax) * s
 
 
 def weight_scale(w, bits, method="mse", grid=100):
@@ -79,12 +97,24 @@ class QuantLayer(nn.Module):
         self.act = ActQuant(a_bits)
         self.register_buffer("w_scale", weight_scale(layer.weight, w_bits, w_range))
 
+    def enable_qat(self):
+        """Make the per-channel weight scale a learnable parameter (LSQ), initialised from PTQ."""
+        if isinstance(self.w_scale, nn.Parameter) or self.w_bits >= 32:
+            return
+        s = self.w_scale.detach().clone()
+        del self._buffers["w_scale"]
+        self.w_scale = nn.Parameter(s)
+
     def qweight(self):
         if self.w_bits >= 32:
             return self.layer.weight
+        w = self.layer.weight
         qmax = 2 ** (self.w_bits - 1) - 1
-        shape = (-1,) + (1,) * (self.layer.weight.dim() - 1)
-        return fake_quant(self.layer.weight, self.w_scale.view(shape), 0, -qmax, qmax)
+        shape = (-1,) + (1,) * (w.dim() - 1)
+        if isinstance(self.w_scale, nn.Parameter):
+            g = 1.0 / (w[0].numel() * qmax) ** 0.5
+            return lsq_quant(w, self.w_scale.abs().clamp_min(1e-8).view(shape), -qmax, qmax, g)
+        return fake_quant(w, self.w_scale.view(shape), 0, -qmax, qmax)
 
     def forward(self, x):
         x = self.act(x)

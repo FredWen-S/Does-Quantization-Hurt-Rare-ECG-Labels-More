@@ -37,3 +37,17 @@ epoch 34/50  train 0.0546  val loss 0.0619  val macro AUROC 0.9232  116s
 epoch 35/50  train 0.0541  val loss 0.0620  val macro AUROC 0.9221  114s
 epoch 36/50  train 0.0534  val loss 0.0624  val macro AUROC 0.9229  108s
 epoch 37/50  train 0.0527  val loss 0.0611  val macro AUROC 0.9199  119s
+epoch 38/50  train 0.0526  val loss 0.0615  val macro AUROC 0.9199  151s
+epoch 39/50  train 0.0520  val loss 0.0612  val macro AUROC 0.9248  266s
+epoch 40/50  train 0.0516  val loss 0.0605  val macro AUROC 0.9234  115s
+epoch 41/50  train 0.0508  val loss 0.0613  val macro AUROC 0.9252  118s
+epoch 42/50  train 0.0506  val loss 0.0622  val macro AUROC 0.9259  120s
+epoch 43/50  train 0.0499  val loss 0.0614  val macro AUROC 0.9251  129s
+epoch 44/50  train 0.0497  val loss 0.0615  val macro AUROC 0.9251  114s
+epoch 45/50  train 0.0497  val loss 0.0622  val macro AUROC 0.9237  110s
+epoch 46/50  train 0.0491  val loss 0.0614  val macro AUROC 0.9248  104s
+epoch 47/50  train 0.0488  val loss 0.0620  val macro AUROC 0.9250  118s
+epoch 48/50  train 0.0488  val loss 0.0616  val macro AUROC 0.9254  118s
+epoch 49/50  train 0.0486  val loss 0.0618  val macro AUROC 0.9257  115s
+epoch 50/50  train 0.0487  val loss 0.0622  val macro AUROC 0.9241  107s
+final  val macro AUROC 0.9241  test macro AUROC 0.9226 (71 labels)  total 96.5 min

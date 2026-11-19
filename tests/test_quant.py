@@ -75,6 +75,39 @@ def test_fast_auroc_matches_sklearn_with_ties():
     assert np.allclose(fast, ref), (fast, ref)
 
 
+def test_enable_qat_keeps_forward_and_trains_scales():
+    m = random_bn_model()
+    x = torch.randn(8, 12, 250)
+    q = calibrate(quantize_model(m, 4, 8), torch.randn(32, 12, 250))
+    before = q(x).detach()
+    for z in q.modules():
+        if isinstance(z, QuantLayer):
+            z.enable_qat()
+    assert torch.allclose(q(x), before, atol=1e-5)
+    q(x).pow(2).mean().backward()
+    s = [p for n, p in q.named_parameters() if n.endswith("w_scale")]
+    assert len(s) == sum(isinstance(z, QuantLayer) for z in q.modules())
+    assert all(p.grad is not None for p in s) and sum(p.grad.abs().sum() for p in s) > 0
+
+
+def test_label_weights():
+    from qat import label_weights
+    w = label_weights([8, 100, 1000, 13404], cap=10)
+    assert abs(w.mean() - 1) < 1e-9 and w[0] > w[1] > w[2] > w[3]
+    raw = np.minimum(10, np.median([8, 100, 1000, 13404]) / np.array([8, 100, 1000, 13404]))
+    assert np.allclose(w / w[0], raw / raw[0])  # cap applied before rescaling
+
+
+def test_paired_difference_zero_for_identical_models():
+    from ecgq.analysis import paired_gap_difference
+    rng = np.random.default_rng(0)
+    y = (rng.random((300, 8)) < 0.2).astype(float)
+    ref, a = rng.random((300, 8)) + y, rng.random((300, 8)) + 0.5 * y
+    g = {"low": np.array([0, 1, 2]), "high": np.array([5, 6, 7])}
+    r = paired_gap_difference(y, ref, a, a.copy(), g, n_boot=50)
+    assert r["point"]["G_a_minus_G_b"] == 0 and r["ci95"]["G_a_minus_G_b"] == [0.0, 0.0]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
