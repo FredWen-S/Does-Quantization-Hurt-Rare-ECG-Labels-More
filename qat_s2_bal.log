@@ -1,0 +1,13 @@
+bal QAT W4A8, seed 2: PTQ start val macro AUROC 0.9149
+epoch  1/10  train 0.0154  val macro AUROC 0.8850  136s
+epoch  2/10  train 0.0161  val macro AUROC 0.9005  136s
+epoch  3/10  train 0.0156  val macro AUROC 0.9005  135s
+epoch  4/10  train 0.0154  val macro AUROC 0.9063  136s
+epoch  5/10  train 0.0146  val macro AUROC 0.9070  137s
+epoch  6/10  train 0.0141  val macro AUROC 0.9143  140s
+epoch  7/10  train 0.0136  val macro AUROC 0.9182  138s
+epoch  8/10  train 0.0131  val macro AUROC 0.9205  138s
+epoch  9/10  train 0.0126  val macro AUROC 0.9217  138s
+epoch 10/10  train 0.0125  val macro AUROC 0.9222  138s
+test macro AUROC 0.9197 (FP32 0.9269); G = -0.0024 [-0.0109, +0.0066]
+done: val 0.9222  test 0.9197  -> runs\fp32_s2_cpu\qat\bal_w4a8
