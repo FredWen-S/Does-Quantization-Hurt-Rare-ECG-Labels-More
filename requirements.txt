@@ -2,3 +2,5 @@ torch>=2.4
 numpy
 pandas
 scikit-learn
+scipy
+# figures: matplotlib; deployment: onnx, onnxruntime==1.32.0, onnxscript
