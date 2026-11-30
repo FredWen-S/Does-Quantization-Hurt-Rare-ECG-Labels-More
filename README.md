@@ -44,6 +44,7 @@ before each experiment (`results/*_predictions.md`) and scored afterwards.
 | `summarize_seeds.py` | three-seed summary with a pooled paired bootstrap |
 | `deploy/` | ONNX export, ONNX Runtime INT8, Android runner and phone benchmark |
 | `report/` | report source, figure scripts |
+| `poster/` | 48 x 36 in poster (`poster/make_figs.py`, then `latexmk -pdf poster.tex`) |
 | `tests/` | unit tests for the quantization code (`python -m tests.test_quant`) |
 
 ## Reproduce
