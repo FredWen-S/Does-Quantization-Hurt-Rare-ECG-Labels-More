@@ -1,0 +1,8 @@
+model: XP8800
+android: 10
+soc: sdm660
+governor cpu0: interactive
+max freq cpu0/cpu4 (kHz): 2208000 1843200
+date: 2026-11-18T22:18:18-06:00
+eval,model_int8.onnx,records=2198,labels=71,threads=4,total_s=55.6,peak_rss_MB=219.9
+Terminated 

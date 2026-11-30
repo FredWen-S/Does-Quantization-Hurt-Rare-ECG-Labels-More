@@ -1,0 +1,217 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage[compact]{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+
+\titlespacing*{\section}{0pt}{1.1ex}{0.6ex}
+\setlist{nosep,leftmargin=1.4em}
+\setlength{\parskip}{0.45ex}
+\setlength{\parindent}{0pt}
+
+\hypersetup{pdftitle={Does Quantization Hurt Rare ECG Labels More?},
+            pdfauthor={Jiaxuan Wen, Zicong Zhang}}
+
+\begin{document}
+
+\begin{center}
+  {\Large\bfseries Does Quantization Hurt Rare ECG Labels More?}\\[0.7ex]
+  Jiaxuan Wen (captain) \quad Zicong Zhang\\[0.3ex]
+  {\small Rice University \;\textperiodcentered\; ELEC/COMP 576, Fall 2026 \;\textperiodcentered\; Final project proposal}
+\end{center}
+
+\section{Abstract}
+
+ECG classifiers are often quantized to 8 bits or fewer to run on wearables and low-cost phones, and the
+quantized model is usually judged by one aggregate score such as macro AUROC. We ask whether that aggregate
+can hide a disproportionate loss on rare ECG labels. Using PTB-XL (21,799 twelve-lead ECGs, 71 ECG
+statements) and the benchmark xresnet1d101 model, we will apply post-training quantization (PTQ) at 8, 4
+and 2 bits and measure how much more AUROC low-frequency labels lose than high-frequency labels, with a
+bootstrap confidence interval on that difference. At 4 bits we will compare standard and class-balanced
+quantization-aware training (QAT). An INT8 latency demo on an Arm Cortex-A53 phone ties the study to
+deployment.
+
+\section{Background and Motivation}
+
+An electrocardiogram (ECG) records the heart's electrical activity; a standard 12-lead ECG gives 12 views
+of the same 10 seconds. PTB-XL annotates each recording with SCP-ECG statements of three kinds: diagnostic
+(for example, myocardial infarction), form (waveform shape) and rhythm. Over all 71 statements, the best
+benchmark model, xresnet1d101, reaches 0.925 macro AUROC~\cite{wagner2020,strodthoff2021}, and deep networks
+match cardiologists on rhythm classification~\cite{hannun2019}. Running such models on the device keeps
+health data private and works offline, but wearables have little memory and battery, so models are
+quantized to 8-bit or smaller integers, cutting weight memory 4--16$\times$~\cite{jacob2018,nagel2021}.
+Existing on-device ECG work reports overall accuracy on a few common classes~\cite{ingolfsson2021,busia2024}.
+
+\textbf{The gap.} On image benchmarks, compression barely changes aggregate accuracy while rare, long-tail
+examples lose the most~\cite{hooker2019,hooker2020}. PTB-XL labels are strongly long-tailed: sinus rhythm
+appears in 13,404 training records, while 17 of the 71 labels appear in fewer than 50. A 2026 study of
+quantized ECG classifiers compares quantization methods only by overall accuracy and lists PTB-XL as future
+work~\cite{gokul2026}. To our knowledge, no one has measured whether quantization costs rare ECG labels more
+than common ones on a multi-label benchmark. Because macro AUROC averages over all labels, a small aggregate
+change can hide a large loss on a group of rare labels.
+
+\section{Proposed Experimentation and Implementation}
+
+\textbf{Main question.} When quantization barely changes macro AUROC, do low-frequency ECG labels lose more
+AUROC than high-frequency ones? Secondary question: does class-balanced QAT reduce that gap at 4 bits?
+
+\textbf{Dataset.} \href{https://physionet.org/content/ptb-xl/1.0.3/}{PTB-XL v1.0.3}~\cite{wagner2020}, open
+on PhysioNet (CC BY 4.0): 21,799 ten-second 12-lead ECGs from 18,869 patients at 100\,Hz, with the
+official patient-disjoint split (folds 1--8 train, 9 validation, 10 test). All 71 statements are used as
+labels, as in the benchmark. We have already downloaded, verified and preprocessed the data.
+
+\textbf{Label groups and evaluability.} We group labels by their number of training positives. AUROC is
+unstable with very few positives, so a label counts as \emph{evaluable} only with at least 10 positives in
+the test fold (Table~\ref{tab:groups}). The 22 non-evaluable low-group labels are reported descriptively
+but left out of the main metric.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Label groups on the PTB-XL test fold (fold 10).}
+  \label{tab:groups}
+  \begin{tabular}{llrrr}
+    \toprule
+    Group & Training positives & Labels & Evaluable & Test positives \\
+    \midrule
+    Low  & under 200     & 37 & 15 & 322   \\
+    Mid  & 200--999      & 24 & 24 & 1,470 \\
+    High & 1,000 or more & 10 & 10 & 4,298 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Primary metric.} For each label $j$, the drop is
+$\Delta_j = \mathrm{AUROC}_j(\text{FP32}) - \mathrm{AUROC}_j(\text{quantized})$ on the test fold. The
+rare-label gap is
+\[
+  G \;=\; \frac{1}{15}\sum_{j \in \text{Low, evaluable}} \Delta_j \;-\; \frac{1}{10}\sum_{j \in \text{High}} \Delta_j ,
+\]
+so $G>0$ means rare labels lose more. Its 95\% confidence interval comes from a paired bootstrap: we
+resample test records 2,000 times and recompute both models' AUROC on each resample. We also report macro
+AUROC over all 71 labels and the mid group's mean drop.
+
+\textbf{Design requirements.} The FP32 baseline must reach macro AUROC within 0.01 of the published
+0.925~\cite{strodthoff2021}, as a check on our pipeline; 3 training seeds let us compare $G$ with
+seed-to-seed variation; and every reported change carries a confidence interval.
+
+\textbf{Methods.}
+\begin{itemize}
+  \item \textbf{Model:} xresnet1d101~\cite{strodthoff2021}, trained with the benchmark's public code.
+  \item \textbf{PTQ:} per-channel symmetric weights at 8, 4 and 2 bits with 8-bit activations, calibrated on
+        512 training records and simulated in PyTorch.
+  \item \textbf{QAT at 4 bits:} standard QAT with the straight-through estimator~\cite{jacob2018,nagel2021},
+        versus class-balanced QAT, which reweights the loss by capped inverse label frequency.
+  \item \textbf{INT8 demo:} export through ONNX Runtime to a Sonim XP8800 Android phone (8 Cortex-A53 cores)
+        and measure latency per recording.
+  \item \textbf{Stretch goals, only if time allows:} a second, smaller 1D ResNet; mixed precision; on-device
+        memory and energy.
+\end{itemize}
+
+\textbf{Plan and success measures} (assuming a mid-December final deadline). A step succeeds when its
+measurement is completed and reported with a confidence interval, whichever way the result points.
+\begin{enumerate}
+  \item \textbf{Nov 20--26, FP32 baseline} with 3 seeds. Done when macro AUROC is within 0.01 of 0.925;
+        otherwise we fix the pipeline before quantizing.
+  \item \textbf{Nov 27--Dec 3, PTQ} at 8, 4 and 2 bits. Done when $G$ and its interval are reported for each
+        bit width and seed.
+  \item \textbf{Dec 1--10, QAT at 4 bits.} Done when $G$ and macro AUROC are reported for standard and
+        class-balanced QAT. If class balancing does not help, that is a result.
+  \item \textbf{Dec 4--10, INT8 demo.} Done when phone and PyTorch INT8 predictions agree on at least 99\% of
+        test records and latency is reported.
+  \item \textbf{Final week:} report, poster and public code.
+\end{enumerate}
+
+\textbf{Responsibilities.} Jiaxuan Wen (captain): PTQ and QAT pipeline, INT8 phone demo, Canvas
+submissions. Zicong Zhang: data pipeline, FP32 training, class-balanced loss, bootstrap analysis and
+figures. Both write the report and poster.
+
+\section{Feasibility and Limitations}
+
+The required scope is one model, three PTQ bit widths and two QAT variants at one bit width. Training is
+cheap (PTB-XL at 100\,Hz is about 1\,GB; we have Colab GPU time and Google Cloud credit), the data is
+already prepared, and a phone measurement setup exists from earlier work. Limitations:
+(1)~only 15 of the 37 low-frequency labels are evaluable, so the interval on $G$ may be wide; a wide
+interval around zero is inconclusive, not evidence of no effect.
+(2)~2-bit PTQ may collapse; we will report it as is.
+(3)~AUROC ignores the decision threshold, so we also report sensitivity at a threshold fixed on the
+validation fold.
+(4)~Rare labels may have noisier annotations, and PTB-XL comes from one German institution (1989--1996),
+so results may not generalize.
+
+\section{Potential Impact}
+
+If low-frequency labels lose clearly more, aggregate metrics are not enough to evaluate quantized ECG
+models, and per-label or frequency-grouped results should be reported alongside them. If we find no larger
+loss, that narrows the concern for this model and dataset, but it does not show that a quantized model is
+clinically safe. The comparison of standard and class-balanced QAT tells practitioners whether a simple
+training change helps rare labels, and the same analysis applies to other long-tailed multi-label tasks.
+
+\begingroup
+\small
+\begin{thebibliography}{10}
+\setlength{\itemsep}{0.2ex}
+
+\bibitem{wagner2020}
+P.~Wagner, N.~Strodthoff, R.-D. Bousseljot, D.~Kreiseler, F.~I. Lunze, W.~Samek, and T.~Schaeffter.
+\newblock \href{https://physionet.org/content/ptb-xl/1.0.3/}{PTB-XL, a large publicly available electrocardiography dataset}.
+\newblock \emph{Scientific Data}, 7:154, 2020.
+
+\bibitem{strodthoff2021}
+N.~Strodthoff, P.~Wagner, T.~Schaeffter, and W.~Samek.
+\newblock \href{https://arxiv.org/abs/2004.13701}{Deep learning for ECG analysis: Benchmarks and insights from PTB-XL}.
+\newblock \emph{IEEE Journal of Biomedical and Health Informatics}, 25(5):1519--1528, 2021.
+
+\bibitem{hannun2019}
+A.~Y. Hannun, P.~Rajpurkar, M.~Haghpanahi, G.~H. Tison, C.~Bourn, M.~P. Turakhia, and A.~Y. Ng.
+\newblock Cardiologist-level arrhythmia detection and classification in ambulatory electrocardiograms using a deep neural network.
+\newblock \emph{Nature Medicine}, 25:65--69, 2019.
+
+\bibitem{jacob2018}
+B.~Jacob, S.~Kligys, B.~Chen, M.~Zhu, M.~Tang, A.~Howard, H.~Adam, and D.~Kalenichenko.
+\newblock Quantization and training of neural networks for efficient integer-arithmetic-only inference.
+\newblock In \emph{CVPR}, 2018.
+
+\bibitem{nagel2021}
+M.~Nagel, M.~Fournarakis, R.~A. Amjad, Y.~Bondarenko, M.~van Baalen, and T.~Blankevoort.
+\newblock A white paper on neural network quantization.
+\newblock arXiv:2106.08295, 2021.
+
+\bibitem{ingolfsson2021}
+T.~M. Ingolfsson, X.~Wang, M.~Hersche, A.~Burrello, L.~Cavigelli, and L.~Benini.
+\newblock \href{https://arxiv.org/abs/2103.13740}{ECG-TCN: Wearable cardiac arrhythmia detection with a temporal convolutional network}.
+\newblock arXiv:2103.13740, 2021.
+
+\bibitem{busia2024}
+P.~Busia, M.~A. Scrugli, V.~J.-B. Jung, L.~Benini, and P.~Meloni.
+\newblock \href{https://arxiv.org/abs/2402.10748}{A tiny transformer for low-power arrhythmia classification on microcontrollers}.
+\newblock \emph{IEEE Transactions on Biomedical Circuits and Systems}, 2024.
+
+\bibitem{hooker2019}
+S.~Hooker, A.~Courville, G.~Clark, Y.~Dauphin, and A.~Frome.
+\newblock \href{https://arxiv.org/abs/1911.05248}{What do compressed deep neural networks forget?}
+\newblock arXiv:1911.05248, 2019.
+
+\bibitem{hooker2020}
+S.~Hooker, N.~Moorosi, G.~Clark, S.~Bengio, and E.~Denton.
+\newblock \href{https://arxiv.org/abs/2010.03058}{Characterising bias in compressed models}.
+\newblock arXiv:2010.03058, 2020.
+
+\bibitem{gokul2026}
+R.~Gokul, Y.~S. Penumalli, C.~Ranjith, M.~N. Reddy, D.~S. Bhargava, G.~Seetharaman, R.~Dhanalakshmi,
+T.~N. Prabakar, and S.~D. Poonguzhali.
+\newblock \href{https://www.nature.com/articles/s41598-026-55382-3}{Hybrid and advanced convolution techniques for highly accurate, reliable and automated ECG classification}.
+\newblock \emph{Scientific Reports}, 16:26401, 2026.
+
+\end{thebibliography}
+\endgroup
+
+\end{document}
