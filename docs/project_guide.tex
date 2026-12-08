@@ -1,0 +1,624 @@
+% 项目详解（中文，术语保留英文）。编译：xelatex project_guide.tex 两遍（或 latexmk -xelatex）。
+% 所有数字取自 report/report.tex、results/*.md 和 report/data.json（三个 seed 的均值，95% 配对 bootstrap 区间）。
+\documentclass[11pt,a4paper,fontset=windows]{ctexart}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage[colorlinks=true,linkcolor=navy,urlcolor=navy,citecolor=navy]{hyperref}
+\usepackage{fancyhdr}
+
+\definecolor{navy}{HTML}{14284B}
+\definecolor{tint}{HTML}{F3F2EE}
+\definecolor{low}{HTML}{2A78D6}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parskip}{3pt}
+\renewcommand{\arraystretch}{1.15}
+\ctexset{section={format=\Large\bfseries\color{navy}},subsection={format=\large\bfseries\color{navy}}}
+
+\newtcolorbox{keybox}[1][]{colback=tint,colframe=tint,arc=2pt,left=8pt,right=8pt,top=6pt,bottom=6pt,#1}
+\newtcolorbox{qa}[1]{colback=white,colframe=navy!35,arc=2pt,left=8pt,right=8pt,top=4pt,bottom=4pt,
+  title={\textbf{Q：}#1},coltitle=navy,colbacktitle=tint,fonttitle=\normalsize}
+\newcommand{\G}{G}
+\newcommand{\ci}[2]{\,[#1,\,#2]}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{gray}Does Quantization Hurt Rare ECG Labels More? · 项目详解}
+\fancyhead[R]{\small\color{gray}\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\hypersetup{pdftitle={Does Quantization Hurt Rare ECG Labels More? 项目详解},pdfauthor={Jiaxuan Wen, Zicong Zhang}}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+{\color{navy}\Huge\bfseries Does Quantization Hurt\\[4pt] Rare ECG Labels More?\par}
+\vspace{1cm}
+{\LARGE 项目详解\par}
+\vspace{1.2cm}
+{\large Jiaxuan Wen \quad Zicong Zhang\par}
+\vspace{4pt}
+{Rice University · ELEC/COMP 576 期末项目 · 2026 年秋季\par}
+\vspace{2cm}
+\begin{minipage}{0.82\textwidth}
+\begin{keybox}
+\textbf{这份资料是什么。}把整个项目从背景知识、数据、模型、量化方法、评估方法、全部结果，到工程实现、遇到的问题、答辩可能被问到的问题，按顺序讲清楚。
+所有数字都和报告（\texttt{report/report.tex}）、海报和 \texttt{results/} 下的文件一致；除非特别说明，都是三个训练 seed 的均值，方括号是 95\% 配对 bootstrap 置信区间。
+\end{keybox}
+\end{minipage}
+\vfill
+{\small 整理日期：2026-12-07 \quad 代码：\url{https://github.com/FredWen-S/Does-Quantization-Hurt-Rare-ECG-Labels-More}\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{一页速览}
+
+\begin{keybox}
+\textbf{问题。}心电图（ECG）分类模型要量化到 8 bit 或更低才能放进手机和可穿戴设备。量化后的模型通常只用一个平均分（macro AUROC）来评价。那么：\emph{当平均分几乎不变时，罕见的心电诊断标签会不会比常见标签损失更多？}
+
+\textbf{答案。}
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{单纯的训练后量化（PTQ）在 8 bit 和 4 bit 下不会。}罕见组和常见组掉的 AUROC 一样多，差距 $\G$ 的区间包含 0。
+  \item \textbf{量化感知训练（QAT）用普通损失时会。}它把常见标签修好了，罕见标签没修好：罕见组掉 0.0076，是常见组（0.0025）的 3 倍；但三个 seed 合并后 $\G$ 的区间仍碰到 0，所以算是警示而不是定论。
+  \item \textbf{类别平衡的 QAT 把差距翻转了，但不是免费的。}大约一半的改善来自常见标签变差。
+  \item \textbf{INT8 模型能在低端安卓手机上运行}：一条 10 秒心电图 25 ms，比 FP32 快 1.77 倍，输出和电脑逐位相同。
+\end{enumerate}
+\end{keybox}
+
+\begin{table}[H]
+\centering\small
+\caption{主结果（测试集，三个 seed 的均值；粗体 = 区间不含 0）}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccc}
+\toprule
+配置 & 权重大小 & Macro AUROC & 罕见组下降 & 常见组下降 & $\G$ [95\% CI] \\
+\midrule
+FP32（原始模型） & 7.17 MB & 0.9249 & -- & -- & -- \\
+PTQ W8A8 & 1.87 MB & 0.9237 & $-0.0001$ & 0.0007 & $-0.0008\ci{-0.0051}{0.0029}$ \\
+PTQ W4A8 & 0.98 MB & 0.9189 & 0.0034 & 0.0057 & $-0.0023\ci{-0.0077}{0.0026}$ \\
+PTQ W2A8 & 0.54 MB & 0.7920 & 0.1852 & 0.1168 & $\mathbf{+0.0684}\ci{0.0475}{0.0913}$ \\
+QAT W4A8 普通 & 0.98 MB & 0.9197 & \textbf{0.0076} & 0.0025 & $+0.0051\ci{-0.0010}{0.0120}$ \\
+QAT W4A8 类别平衡 & 0.98 MB & 0.9192 & 0.0013 & 0.0089 & $\mathbf{-0.0076}\ci{-0.0145}{-0.0008}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{一句话版本（英文，可直接说）：}\emph{Rounding alone did not hurt rare ECG labels; fine-tuning the quantized model with an unweighted loss did, and class balancing only moved the error from rare to common labels.}
+
+\textbf{交付物与时间点：}海报 12/8 17:00 前交 Gathertown（PNG）和 Canvas（PDF）；12/9 线上展示（讲 5 分钟、问答 5 分钟）；最终报告 12/15 23:59（IEEE 格式，正文 4–6 页）。详见第~\ref{sec:deliver}~节。
+
+%=====================================================================
+\section{背景知识}
+
+\subsection{心电图（ECG）}
+心电图记录心脏的电活动。标准的 \textbf{12 导联}心电图从 12 个不同角度同时记录同一段心跳，每段通常 10 秒。数字化以后就是一个 $12 \times T$ 的时间序列：本项目用 100 Hz 采样，所以一条记录是 $12 \times 1000$ 个数，单位 mV。
+
+心电图上能看出很多问题：节律异常（如房颤 AFIB）、传导阻滞（如右束支阻滞 CRBBB）、心肌梗死（MI）、心室肥厚等。医生给每条记录打上若干个诊断“语句”，一条记录可以同时有好几个，所以这是\textbf{多标签分类}（multi-label classification）：模型对每个标签独立输出一个 0--1 的概率。
+
+\subsection{PTB-XL 数据集}
+PTB-XL v1.0.3 是目前最常用的公开 12 导联心电图基准（PhysioNet，CC BY 4.0）。
+\begin{itemize}
+  \item 21,799 条 10 秒记录，来自 18,869 名病人，1989--1996 年德国一家机构采集。
+  \item 标签是 \textbf{SCP-ECG 语句}，共 71 个，分三类：诊断（diagnostic，如心梗）、形态（form，波形形状）、节律（rhythm）。本项目用全部 71 个，和基准论文的 “all” 任务一致。
+  \item 官方给了 10 个 fold，同一病人只出现在一个 fold 里：fold 1--8 训练（17,418 条），fold 9 验证（2,183 条），fold 10 测试（2,198 条）。
+  \item 标签\textbf{极度长尾}：窦性心律（SR）有 13,404 个训练样本，而 71 个标签里有 17 个不到 50 个训练样本。
+\end{itemize}
+
+\subsection{AUROC 与 macro AUROC}
+对一个标签，模型给每条记录打一个分。\textbf{AUROC}（ROC 曲线下面积）可以理解为：随机抽一条阳性记录和一条阴性记录，模型给阳性打分更高的概率。0.5 是瞎猜，1.0 是完美排序。它\emph{不依赖阈值}，所以是 PTB-XL 基准的标准指标。
+
+\textbf{Macro AUROC} 是 71 个标签各自 AUROC 的简单平均。问题就在这里：一个平均数可能掩盖某一组标签的明显下降。
+
+\textbf{为什么阳性太少时 AUROC 不稳定：}如果测试集里某个标签只有 2 个阳性，AUROC 基本由这 2 条记录的排名决定，换一次抽样就可能从 0.95 跳到 0.70。所以本项目规定：测试集阳性不少于 10 个的标签才“可评估”（evaluable）。
+
+\subsection{量化（quantization）}
+神经网络的权重和中间结果本来是 32 位浮点数（FP32）。量化就是把它们换成低位整数，比如 8 位（INT8）或 4 位。好处是模型变小（32$\to$8 bit 就是 4 倍）、整数运算更快、更省电；代价是精度损失。
+
+\textbf{基本公式。}一个实数 $x$ 映射到 $b$ 位整数：
+\[
+  q = \mathrm{clip}\!\left(\mathrm{round}\!\left(\tfrac{x}{s}\right) + z,\; q_{\min},\, q_{\max}\right), \qquad \hat{x} = s\,(q - z),
+\]
+其中 $s$ 是步长（scale），$z$ 是零点（zero point），$\hat{x}$ 是“反量化”后的近似值。
+\begin{itemize}
+  \item \textbf{对称量化}：$z=0$，整数范围 $[-(2^{b-1}-1),\, 2^{b-1}-1]$，适合围绕 0 分布的权重。
+  \item \textbf{非对称量化}：$z\neq 0$，适合全为正的激活（如 ReLU 之后）。
+  \item \textbf{Per-channel}：每个输出通道一个 $s$；\textbf{per-tensor}：整个张量一个 $s$。Per-channel 对权重更精确。
+  \item \textbf{记法 W$x$A$y$}：权重 $x$ 位、激活 $y$ 位。本项目激活始终 8 位，权重试了 8、4、2 位（2 位实际只有 $\{-1,0,1\}$ 三个值）。
+  \item \textbf{裁剪范围}：$s$ 由裁剪范围决定。用最大绝对值（minmax）最简单；在低位宽下，故意裁掉少数大值、让大多数值更精确往往更好。本项目在 100 个候选裁剪比例里选使量化误差平方和最小的（MSE 搜索）。
+\end{itemize}
+
+\subsection{PTQ 与 QAT}
+\begin{itemize}
+  \item \textbf{PTQ（post-training quantization，训练后量化）}：模型训练好之后直接量化，不再训练。只需要一小批“校准”数据来确定激活的范围。快、便宜，但低位宽时可能损失大。
+  \item \textbf{QAT（quantization-aware training，量化感知训练）}：在训练（通常是微调）时就把量化放进前向计算，让模型学会适应舍入误差。问题是 round 函数的梯度几乎处处为 0，所以反向传播时用 \textbf{STE（straight-through estimator）}：假装 round 的导数是 1。
+  \item \textbf{LSQ（learned step size quantization）}：QAT 的一种，把步长 $s$ 本身也当成可学习参数。本项目给每个通道的权重步长用 LSQ 学习，梯度乘以缩放因子 $1/\sqrt{n\, q_{\max}}$（$n$ 是该通道的权重个数）。
+  \item \textbf{Fake quantization（模拟量化）}：在 PyTorch 里用浮点数模拟“量化再反量化”的效果，用来研究精度；真正的整数推理要交给 ONNX Runtime 等运行时。
+  \item \textbf{BN folding}：推理时 BatchNorm 是一个固定的仿射变换，可以合并进前面卷积的权重和偏置，量化前先合并，避免它被单独量化。
+\end{itemize}
+
+\subsection{类别不平衡与加权损失}
+多标签训练用二元交叉熵（BCE），每个标签的损失权重相同。但常见标签出现的次数多，所以总梯度主要由常见标签决定。最简单的补救是给罕见标签更大的损失权重（class-balanced loss，Cui et al. 2019 的思路）。代价是可能牺牲常见标签。这一点正是本项目的结果之一。
+
+%=====================================================================
+\section{研究问题与动机}
+
+\subsection{问题陈述}
+\textbf{主问题：}当量化几乎不改变 macro AUROC 时，低频（罕见）心电标签是否比高频（常见）标签损失更多 AUROC？\\
+\textbf{次问题：}在 4 bit 下，类别平衡的 QAT 能否缩小这个差距？
+
+\subsection{已有工作与空白}
+\begin{itemize}
+  \item \textbf{压缩与长尾}：Hooker et al.（2019, 2020）在图像模型上发现，剪枝和量化后 top-1 准确率几乎不变，但一小部分困难、往往是罕见的样本损失最大。
+  \item \textbf{量化 ECG 模型}：ECG-TCN（Ingolfsson 2021）、tiny transformer（Busia 2024）等面向微控制器，只报告少数几个节律类别的总体准确率；2026 年 Scientific Reports 的一项研究（Gokul et al.）比较了几种量化方法的总体准确率，并把 PTB-XL 列为未来工作。
+  \item \textbf{空白}：没有人在多标签 ECG 基准上，按标签频率分组、带置信区间地测量量化对罕见标签的影响。
+\end{itemize}
+
+\subsection{为什么重要}
+在设备上跑的心电模型如果悄悄漏掉一个罕见诊断，平均分完全看不出来。这对医疗应用的评估方式有直接影响：如果罕见标签确实损失更多，那么只报 macro AUROC 是不够的。反过来，如果没有更多损失，也是有用的结论，能缩小担忧的范围（但不等于临床上安全）。
+
+%=====================================================================
+\section{数据处理}
+
+\subsection{预处理（\texttt{scripts/prepare\_ptbxl.py}）}
+\begin{itemize}
+  \item 下载 PTB-XL v1.0.3 的 zip（1.84 GB），87,203 个文件的 SHA256 全部校验通过。
+  \item 不依赖 \texttt{wfdb} 库，直接读 \texttt{.hea} 头文件里的增益（gain），把 int16 原始数据解码成 mV。
+  \item 输出 \texttt{X\_100.npy}：$21{,}799 \times 1000 \times 12$，float32，约 1 GB；以及多热标签（71 类，和基准论文一致）、元数据、每个标签在三个划分里的计数。
+  \item 超类计数和论文一致（NORM 9,514、MI 5,469、STTC 5,235、CD 4,898、HYP 2,649），用来检查解析没错。
+\end{itemize}
+
+\subsection{训练时的处理（\texttt{ecgq/data.py}，照搬基准代码的约定）}
+\begin{itemize}
+  \item \textbf{标准化}：用训练集所有采样点算一个全局均值和标准差（不是每个导联分别算）。
+  \item \textbf{训练}：每个 epoch 从每条记录里随机裁一段 2.5 秒（250 个点）。这是唯一的数据增强。
+  \item \textbf{测试}：把 10 秒切成 7 个 2.5 秒窗口（步长 1.25 秒），每个窗口过 sigmoid，取 7 个窗口里的最大值作为这条记录的分数。
+\end{itemize}
+
+\subsection{标签分组与可评估规则}
+按\textbf{训练集阳性数}分三组（阈值 200 和 1000 在看到任何结果之前就写进了 proposal）：
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lrrrrr}
+\toprule
+组 & 训练阳性数 & 标签数 & 可评估 & 测试阳性（全部） & 测试阳性（可评估） \\
+\midrule
+罕见（low） & $<200$ & 37 & \textbf{15} & 322 & 237 \\
+中频（mid） & 200--999 & 24 & 24 & 1,470 & 1,470 \\
+常见（high） & $\geq 1000$ & 10 & 10 & 4,298 & 4,298 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{可评估}：测试集阳性 $\geq 10$。罕见组 37 个里只有 15 个可评估；另外 22 个仍计入 macro AUROC，但不进 $\G$。这是本项目最主要的统计限制。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{../report/figs/labels.pdf}
+\caption{71 个标签按训练阳性数排序（对数坐标）。虚线是分组边界 200 和 1000；空心点测试阳性不足 10 个，不进入 $\G$。}
+\end{figure}
+
+%=====================================================================
+\section{模型与训练}
+
+\subsection{xresnet1d101}
+PTB-XL 基准论文（Strodthoff et al. 2021）在 71 标签任务上最好的模型，macro AUROC 0.925。我们用纯 PyTorch 重新实现（\texttt{ecgq/model.py}），结构和基准一致：
+\begin{itemize}
+  \item \textbf{Stem}：3 个卷积 + BN + ReLU（12$\to$32 步长 2，32$\to$32，32$\to$64，卷积核 5），然后最大池化。
+  \item \textbf{主体}：bottleneck 残差块，各阶段块数 [3, 4, 23, 3]，扩展倍数 4，卷积核 5。
+  \item \textbf{Head}：最大池化和平均池化拼接 $\to$ BN、Dropout 0.25、Linear(512, 128)、ReLU $\to$ BN、Dropout 0.5、Linear(128, 71)。
+  \item 参数量 1.88 M，FP32 权重 7.17 MB。所有 BN 初始化为 $(1, 0)$，和基准代码的实际行为一致。
+\end{itemize}
+
+\subsection{训练配方}
+BCE 损失；AdamW（$\beta=(0.95, 0.99)$，权重衰减 $10^{-2}$，也作用在 BN 上）；one-cycle 学习率（最大 $10^{-2}$，前 30\% 升温）；50 个 epoch，batch 128。三个 seed（0, 1, 2）都在本机 CPU 上训练，每个 seed 约 6 小时。
+
+\subsection{结果}
+测试集 macro AUROC：seed 0 为 0.9226，seed 1 为 0.9252，seed 2 为 0.9269，\textbf{均值 0.9249}，和论文的 0.925 一致，满足 proposal 里“误差不超过 0.01”的要求。这一步的意义是证明我们的数据和训练流程没有问题，后面的量化比较才可信。
+
+%=====================================================================
+\section{量化实现}
+
+\subsection{PTQ（\texttt{ptq.py}，\texttt{ecgq/quant.py}）}
+\begin{enumerate}
+  \item \textbf{BN folding}：把每个 BN 合并进前面的卷积（head 里的 BN 合并进后面的 Linear）。合并后模型输出和原模型相差不到 $2\times 10^{-6}$。
+  \item \textbf{权重}：对称、per-channel，8/4/2 位；每个通道的裁剪范围在 100 个候选比例中选量化误差平方和最小的（MSE 搜索）。
+  \item \textbf{激活}：每个卷积和线性层的\emph{输入}做非对称、per-tensor 8 位量化；范围用 512 条训练记录（3,584 个窗口）上的 min/max 确定。
+  \item \textbf{简化}：残差加法、池化和最终 logits 保持浮点。真实的整数推理会把它们也量化，这一点在部署时会体现出来（第~\ref{sec:deploy}~节）。
+  \item \textbf{模型大小}：7.17 MB $\to$ W8A8 1.87 MB，W4A8 0.98 MB，W2A8 0.54 MB。
+\end{enumerate}
+
+\subsection{QAT（\texttt{qat.py}）}
+\begin{itemize}
+  \item 从 W4A8 的 PTQ 模型出发；BN 保持合并状态；激活范围固定不变。
+  \item 每个通道的权重步长用 LSQ 学习（从 PTQ 的步长初始化），舍入用 STE。
+  \item 微调 10 个 epoch，AdamW，one-cycle 最大学习率 $10^{-3}$，步长和偏置不加权重衰减；取最后一个 epoch 的模型（不按验证集挑）。
+  \item \textbf{普通（standard）}：普通 BCE。
+  \item \textbf{类别平衡（class-balanced）}：标签 $j$ 的损失权重
+  \[
+    w_j \propto \min\!\left(10,\; \frac{\mathrm{median}_k\, n_k}{n_j}\right), \qquad \frac{1}{71}\sum_j w_j = 1,
+  \]
+  $n_j$ 是标签 $j$ 的训练阳性数。罕见标签最多得到中位数的 10 倍权重，整体损失尺度不变。
+\end{itemize}
+
+%=====================================================================
+\section{评估方法}
+
+\subsection{罕见标签差距 $\G$}
+对每个标签 $j$，下降量 $\Delta_j = \mathrm{AUROC}_j(\text{FP32}) - \mathrm{AUROC}_j(\text{量化后})$，正数表示量化让它变差。
+\[
+  \G = \frac{1}{15}\sum_{j \in \text{罕见组（可评估）}} \Delta_j \;-\; \frac{1}{10}\sum_{j \in \text{常见组}} \Delta_j .
+\]
+$\G>0$ 表示罕见标签损失更多。
+
+\subsection{置信区间：配对 bootstrap}
+\begin{itemize}
+  \item 对测试集的 2,198 条记录有放回地重抽 2,000 次。每次重抽，\emph{两个模型在同一批记录上}重新算 AUROC 和 $\G$（“配对”），这样抽样噪声在两边抵消，区间更窄、更公平。取 2.5\% 和 97.5\% 分位数作为 95\% 区间。
+  \item \textbf{三个 seed 合并}：每次重抽同一批记录，同时用于三个 seed 和所有模型，然后取三个 seed 的平均。
+  \item \textbf{这个区间覆盖什么、不覆盖什么}：它反映的是“测试集抽样”带来的不确定性，\emph{不}包括“重新训练一次模型”带来的波动。后者用三个 seed 各自的值单独展示（三个 seed 太少，算不出可靠的 seed 级区间）。
+\end{itemize}
+
+\subsection{阈值检查}
+AUROC 不看决策阈值。作为补充，对每个模型、每个标签，在\emph{该模型自己的}验证集预测上选使 Youden 指数（灵敏度 + 特异度 $-1$）最大的阈值，再在测试集上算灵敏度和特异度。罕见标签验证集只有 10--30 个阳性，阈值噪声大，所以这部分只作描述。
+
+\subsection{实验前写下的预测}
+在跑 PTQ 和 QAT 之前，我们把 11 条预测写进仓库（\texttt{results/} 下的两个 \texttt{*\_predictions.md} 文件），跑完后照原文打分、不修改。这样可以避免“看到结果再编故事”。
+
+%=====================================================================
+\section{结果}
+
+\subsection{PTQ：在模型崩溃之前，罕见标签没有损失更多}
+\begin{itemize}
+  \item \textbf{W8A8} 几乎无损（macro 下降 0.0012），$\G=-0.0008\ci{-0.0051}{0.0029}$。
+  \item \textbf{W4A8} macro 下降 0.006，$\G=-0.0023\ci{-0.0077}{0.0026}$。损失最多的反而是中频组（0.0096）。三个 seed 的 $\G$ 符号不一致（$-0.0029$、$-0.0065$、$+0.0025$），这正是“没有效应”的样子。区间上端约 0.003，所以可以排除“罕见组比常见组多掉超过约 0.003”。
+  \item \textbf{W2A8} 才出现明显的罕见标签差距：$\G=+0.068\ci{0.048}{0.091}$，三个 seed 都是正的。但此时 macro AUROC 已经掉到 0.79，平均分本身就能看出问题。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../report/figs/groups.pdf}
+\caption{(a) 各频率组的平均 AUROC 下降（三 seed 均值，95\% 区间）。(b) 罕见标签差距 $\G$；空心圆是单个 seed。W2A8 超出坐标范围（$\G=0.068$）。}
+\end{figure}
+
+\subsection{普通 QAT：修好了常见标签，没修好罕见标签}
+\begin{itemize}
+  \item QAT 整体只比 PTQ 好一点点：macro 下降 0.0052 对 0.0060，差值 $0.0008\ci{-0.0041}{0.0064}$，不显著；seed 1 上 QAT 甚至比 PTQ 差。
+  \item 变化在于\emph{误差落在哪里}：和 W4A8 PTQ 相比，常见组下降从 0.0057 降到 0.0025，中频组从 0.0096 降到 0.0060，但\textbf{罕见组从 0.0034 升到 0.0076}。这是 4 位和 8 位配置里唯一一个区间不含 0 的罕见组下降：$0.0076\ci{0.0016}{0.0144}$。
+  \item $\G=+0.0051\ci{-0.0010}{0.0120}$，三个 seed 都是正的（0.0015、0.0028、0.0111），但合并区间仍碰到 0。
+  \item \textbf{解释}：不加权的损失下，梯度主要来自常见标签，微调自然先修它们。macro AUROC 只动了半个百分点，罕见标签掉的却是常见标签的三倍。这正是本项目问题所担心的情况。
+\end{itemize}
+
+\subsection{类别平衡 QAT：把误差搬了个地方}
+
+\begin{table}[H]
+\centering\small
+\caption{普通 QAT 减去类别平衡 QAT（正数 = 平衡更好）}
+\begin{tabular}{lcc}
+\toprule
+量 & seed 0 / 1 / 2 & 均值 [95\% CI] \\
+\midrule
+$\G_\text{std}-\G_\text{bal}$ & .010 / .015 / .014 & $0.0128\ci{0.0066}{0.0204}$ \\
+罕见组下降 & .003 / .010 / .007 & $0.0063\ci{0.0002}{0.0138}$ \\
+中频组下降 & $-$.006 / $-$.009 / $-$.007 & $-0.0073\ci{-0.0094}{-0.0052}$ \\
+常见组下降 & $-$.007 / $-$.006 / $-$.007 & $-0.0065\ci{-0.0080}{-0.0049}$ \\
+49 个可评估标签平均下降 & $-$.003 / $-$.003 / $-$.003 & $-0.0030\ci{-0.0052}{-0.0005}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item 平衡让 $\G$ 在每个 seed 上都下降，是唯一 $\G$ 显著为负的配置。
+  \item 但 $\G$ 的改善（0.0128）一半来自罕见组变好（0.0063），一半来自常见组变差（0.0065）。中频组也变差 0.0073。
+  \item 逐个标签看：10 个常见标签\emph{全部}变差；15 个罕见标签只有 8 个变好。罕见组的平均改善主要由 3 个标签带动（RAO/RAE、LPFB、LVOLT，各有 10--18 个测试阳性），罕见标签改善的中位数只有 0.0007。
+  \item 在 49 个可评估标签上，平衡比普通 QAT 差 0.0030。它在全部 71 个标签上的 macro AUROC 略好，来自那 22 个不可评估的标签，它们的 AUROC 噪声太大，不能当证据。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{../report/figs/balance.pdf}
+\caption{类别平衡相对普通 QAT 在每个可评估标签上多保住的 AUROC（三 seed 均值）。横线是组均值。}
+\end{figure}
+
+\subsection{阈值检查（描述性）}
+\begin{table}[H]
+\centering\small
+\caption{在验证集 Youden 阈值下的测试灵敏度（三 seed 均值），以及相对 FP32 的变化（百分点）}
+\begin{tabular}{lccc}
+\toprule
+模型 & 罕见 & 中频 & 常见 \\
+\midrule
+FP32（灵敏度） & 0.857 & 0.882 & 0.906 \\
+PTQ W8A8 & $-2.8$ & $-0.9$ & $+0.5$ \\
+PTQ W4A8 & $-2.2$ & $-2.6$ & $-0.8$ \\
+PTQ W2A8 & $-13.7$ & $-15.1$ & $-9.5$ \\
+QAT 普通 & $-0.1$ & $-2.3$ & $-0.4$ \\
+QAT 平衡 & $-0.4$ & $-2.7$ & $-0.8$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+4 位和 2 位的模式和 AUROC 分析相近。普通 QAT 的罕见组灵敏度几乎没变（$-0.1$），说明它在 AUROC 上的罕见标签损失，在这些工作点上没有表现为灵敏度下降。W8A8 罕见组灵敏度掉了 2.8 个点，但同时特异度升了 1.0 个点，更像是阈值移动，而不是排序能力下降。
+
+\subsection{INT8 部署（电脑和手机）}\label{sec:deploy}
+\begin{itemize}
+  \item \textbf{导出}：seed 0 的模型合并 BN 后导出 ONNX（opset 17），用 ONNX Runtime 1.32 静态量化：QDQ 格式、per-channel int8 权重、uint8 激活、同样 512 条记录做 min/max 校准；\textbf{最后一层 Linear 的输出保持浮点}（否则 logits 本身也被量化，排序会变粗）。
+  \item \textbf{精度}：ONNX Runtime 的 INT8 模型测试 macro AUROC 0.9176，低于我们 W8A8 模拟的 0.9203（FP32 为 0.9226）。原因是运行时把残差加法、池化、卷积输出也重新量化了，而模拟里这些是浮点。它的 $\G=+0.0040\ci{-0.0027}{0.0105}$（罕见组 0.0066，常见组 0.0026），同样不显著。
+  \item \textbf{手机}：Sonim XP8800（骁龙 630：8 个 Cortex-A53，两个簇分别 2.2 和 1.8 GHz，Android 10）。用 Android NDK 编译的 C++ 程序运行。INT8 输出在全部 2,198 条测试记录上和电脑\textbf{逐位相同}（FP32 最大差 $7.6\times10^{-6}$），所以手机的精度就是上面的数字。
+  \item \textbf{计时方法}：一条 10 秒记录 = 一次 7 个窗口的 batch；20 次预热、200 次计时；每个模型跑两遍、交替顺序、中间冷却 20 秒。
+\end{itemize}
+
+\begin{table}[H]
+\centering\small
+\caption{手机延迟（每条 10 秒心电图，200 次调用的中位数）}
+\begin{tabular}{rcccc}
+\toprule
+线程 & FP32 (ms) & INT8 (ms) & 加速 & INT8 p95 (ms) \\
+\midrule
+1 & 104.6 & 65.9 & 1.59$\times$ & 66.2 \\
+4 & 44.9 & 25.4 & 1.77$\times$ & 25.9 \\
+8 & 36.1 & 22.3 & 1.62$\times$ & 23.6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item 4 线程下 25 ms，比实时快约 400 倍。8 线程只再快 12\%，因为第二个簇更慢、模型也小。
+  \item 关掉 ONNX Runtime 的 spin-wait，8 线程延迟翻倍（INT8 45.6 ms）。
+  \item 峰值内存几乎不变（FP32 55 MB，INT8 52 MB）：占大头的是运行时本身，不是权重（7.2 MB $\to$ 2.2 MB）。
+  \item INT8 会话加载更慢（420 ms 对 125 ms），因为 QDQ 图在加载时做融合。
+  \item 两遍运行的中位延迟最多相差 3.5\%，电池温度保持 29 °C。
+\end{itemize}
+
+\subsection{预测打分：11 条中 7 条成立}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{lXl}
+\toprule
+编号 & 预测 & 结果 \\
+\midrule
+P1 & W8A8 macro 下降 $<0.005$，且 $\G$ 区间含 0 & 成立 \\
+P2 & W4A8 macro 下降在 0.005 和 0.05 之间 & 成立 \\
+P3 & W4A8 $\G>0$（罕见标签损失更多） & \textbf{失败} \\
+P4 & W4A8 $\G$ 区间宽于 0.02 & \textbf{失败}（0.010） \\
+P5 & W2A8 macro AUROC $<0.75$ & \textbf{失败}（0.79） \\
+P6 & 罕见组区间至少是常见组的 2 倍宽 & 成立 \\
+Q1 & 普通 QAT 的 macro 下降小于 W4A8 PTQ & 成立（仅点估计） \\
+Q2 & 普通 QAT 与 FP32 相差不超过 0.01 & 成立 \\
+Q3 & $\G_\text{std}-\G_\text{bal}>0$ & 成立 \\
+Q4 & $\G_\text{std}-\G_\text{bal}$ 的区间含 0（效应太小测不出） & \textbf{失败} \\
+Q5 & 平衡的 macro 下降不比普通差超过 0.005 & 成立 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+失败的 4 条里，两条和罕见标签有关：我们以为 4 位 PTQ 会让罕见标签损失更多（没有）；以为平衡对 $\G$ 的影响太小测不出（实际很显著，部分原因是没想到的：常见标签变差）。另外两条是比预想的温和：区间更窄，2 位退化没那么严重。
+
+%=====================================================================
+\section{讨论}
+
+\subsection{回答研究问题}
+对这个模型做 8 位和 4 位的训练后量化，\textbf{没有证据}表明罕见标签比常见标签损失更多。“平均分掩盖罕见标签损失”的情况出现在\textbf{用不加权损失做量化感知微调}时：微调主要修复主导损失的常见标签。这个效应不大（约 0.005 AUROC），单独看不显著，但三个 seed 都出现，而且有合理的机制。
+
+\subsection{类别平衡不是免费的}
+加权把准确率从常见标签搬到罕见标签。这在临床上是否值得，取决于每种错误的代价；但它不是免费的修复：$\G$ 变小可能只是因为常见标签变差了。所以\textbf{报告 $\G$ 时必须同时报告构成它的各组下降}。
+
+\subsection{建议}
+\begin{enumerate}
+  \item 评估压缩后的多标签模型时，在 macro AUROC 旁边报告按频率分组的 AUROC 下降和区间；macro AUROC 里混着太罕见、无法评估的标签。
+  \item 任何微调之后都要重新检查分组结果，不能只在 PTQ 后检查。
+  \item 验证真正部署的整数模型：ONNX Runtime 的 INT8 掉了 0.005，而我们的模拟只掉 0.002。
+\end{enumerate}
+
+\subsection{局限}
+\begin{itemize}
+  \item 一个架构、一个数据集（PTB-XL，一家德国机构，1989--1996 年）。
+  \item 37 个罕见标签里只有 15 个可评估，区间偏宽。
+  \item 区间只覆盖测试集抽样，不覆盖训练随机性；从各 seed 的值看，训练随机性和效应大小相当。
+  \item QAT 只用了一种设置（10 个 epoch、学习率 $10^{-3}$、取最后一个 epoch）。两种 QAT 的验证 AUROC 都先掉到 PTQ 起点以下再回升，更温和的设置可能改变 QAT 与 PTQ 的比较。
+  \item 激活始终是 8 位。
+\end{itemize}
+
+\subsection{未来方向}
+更温和的 QAT 设置（更低学习率、按验证集选 epoch）看差距是否仍在；第二个更小的模型；混合精度（比如对罕见标签敏感的层保留更高位宽）；在手机上测能耗；把验证集和测试集合并以增加可评估的罕见标签。
+
+%=====================================================================
+\section{工程实现与复现}
+
+\subsection{仓库结构}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+路径 & 作用 \\
+\midrule
+\texttt{scripts/prepare\_ptbxl.py} & 解码 PTB-XL、生成数组、标签、官方划分和标签统计 \\
+\texttt{ecgq/data.py} & 加载数据、随机裁剪、测试窗口 \\
+\texttt{ecgq/model.py} & xresnet1d101 \\
+\texttt{ecgq/quant.py} & 模拟量化：BN folding、权重/激活量化、LSQ \\
+\texttt{ecgq/analysis.py} & 分组、$\G$、配对 bootstrap \\
+\texttt{ecgq/metrics.py}, \texttt{infer.py} & 逐标签 AUROC、窗口最大值推理 \\
+\texttt{train\_fp32.py} & FP32 训练 \\
+\texttt{ptq.py} & PTQ 扫描（8/4/2 位） \\
+\texttt{qat.py}, \texttt{qat\_compare.py} & 4 位 QAT（普通/平衡）及配对比较 \\
+\texttt{summarize\_seeds.py} & 三 seed 汇总与合并 bootstrap \\
+\texttt{deploy/} & ONNX 导出、INT8 量化、安卓程序、手机检查 \\
+\texttt{results/} & 每一步的结果表、预测文件、三 seed 解读 \\
+\texttt{report/}, \texttt{poster/} & 报告、海报及作图脚本（数据都从 \texttt{report/data.json} 来） \\
+\texttt{tests/test\_quant.py} & 量化代码的单元测试（5 个） \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{复现步骤}
+环境：Python 3.13.2，torch 2.15.0+cpu，onnxruntime 1.32.0（另需 numpy、pandas、scikit-learn、scipy；作图需 matplotlib）。数据默认放在仓库上一级的 \texttt{../data/processed}。
+\begin{verbatim}
+python scripts/prepare_ptbxl.py --root <PTB-XL dir> --out ../data/processed
+python train_fp32.py --data ../data/processed --out runs/fp32_s0_cpu --seed 0
+python ptq.py --run runs/fp32_s0_cpu --data ../data/processed
+python qat.py --run runs/fp32_s0_cpu --data ../data/processed --loss std
+python qat.py --run runs/fp32_s0_cpu --data ../data/processed --loss bal
+python qat_compare.py --run runs/fp32_s0_cpu --data ../data/processed
+python summarize_seeds.py --data ../data/processed \
+       --runs runs/fp32_s0_cpu runs/fp32_s1_cpu runs/fp32_s2_cpu
+python -m report.make_data --data ../data/processed
+\end{verbatim}
+2026-12-07 在新位置验证过：单元测试全部通过，\texttt{report.make\_data} 重新生成的 \texttt{data.json} 和提交版本逐字节相同。
+
+\subsection{遇到的问题和解决办法}
+\begin{itemize}
+  \item \textbf{模拟和真实 INT8 不一致}：ONNX Runtime 会把残差加法、池化、卷积输出也重新量化，所以 INT8 比我们的模拟多掉约 0.003 AUROC。结论：一定要测真正部署的模型。
+  \item \textbf{logits 被量化}：默认设置会把最后一层的输出也量化，logits 本身就落在整数格点上，排序变粗；解决办法是让最后的 Gemm 输出保持浮点。
+  \item \textbf{手机线程数}：8 线程收益很小（大小核两个簇），关掉 spin-wait 延迟翻倍；所以报告 4 线程为主结果。
+  \item \textbf{Windows 路径长度}：CMake 编译探测和某些 Python 包在超过 260 字符的路径下失败；构建目录要放在短路径下（\texttt{BUILD\_DIR=/c/tmp/ecgb}）。
+  \item \textbf{一次手机测试被中断}：\texttt{phone\_s0\_aborted.log} 记录了一次在 INT8 评估后被终止的运行；完整结果来自 \texttt{phone\_s0.log}。
+  \item \textbf{QAT 训练曲线}：两种 QAT 的验证 AUROC 都先低于 PTQ 起点再回升，所以“QAT 比 PTQ 好多少”对训练设置敏感。
+\end{itemize}
+
+%=====================================================================
+\section{答辩可能被问到的问题}
+
+\begin{qa}{为什么用 AUROC，不用准确率或 F1？}
+AUROC 不依赖阈值，是 PTB-XL 基准的标准指标，可以和论文直接比较。罕见标签的阳性很少，准确率会被阴性主导。我们另外用验证集 Youden 阈值做了灵敏度检查，结论大体一致。\\
+\emph{“AUROC is threshold-free and is the PTB-XL benchmark’s metric; we also checked sensitivity at validation-chosen thresholds.”}
+\end{qa}
+
+\begin{qa}{分组阈值 200 和 1000 是怎么来的？会不会是挑出来的？}
+它们在看到任何量化结果之前就写在 proposal 里了，预测文件也是实验前提交的。这两个阈值把标签分成大约“长尾 / 中间 / 头部”三段。\\
+\emph{“Both cut-offs were fixed in the proposal before any result existed.”}
+\end{qa}
+
+\begin{qa}{罕见组只有 15 个标签，结论可靠吗？}
+这是最大的限制，所以我们用 bootstrap 给出区间，并且只对至少 10 个测试阳性的标签算 AUROC。PTQ 的结论是“区间包含 0、上端约 0.003”，即排除了较大的差距，而不是证明完全没有差距。
+\end{qa}
+
+\begin{qa}{普通 QAT 的 $\G$ 区间包含 0，为什么还说它让罕见标签吃亏？}
+三个 seed 的 $\G$ 都是正的，罕见组自身的下降 0.0076 的区间不含 0，而且有清楚的机制（不加权损失由常见标签主导）。但合并区间碰到 0，所以我们说它是警示，不是定论。\\
+\emph{“Positive on all three seeds with a clear mechanism, but the pooled interval touches zero, so we call it a warning, not proof.”}
+\end{qa}
+
+\begin{qa}{bootstrap 区间到底包含了什么不确定性？}
+只包含测试集抽样的不确定性：重抽测试记录，所有模型和 seed 共用同一次重抽。重新训练带来的波动没有包含在内，我们用三个 seed 的单独值来展示它。
+\end{qa}
+
+\begin{qa}{为什么 QAT 几乎没比 PTQ 好？}
+MSE 裁剪的 4 位 PTQ 已经只掉 0.006；模型小（1.88 M 参数）；我们只用了一种 QAT 设置，且验证曲线先降后升。更温和的设置可能更好，这是交报告前计划补的实验。
+\end{qa}
+
+\begin{qa}{类别平衡为什么会伤害常见标签？}
+加权后总损失尺度不变（权重均值为 1），给罕见标签更多梯度，等于给常见标签更少。所以它是在组之间重新分配误差，而不是凭空减少误差：49 个可评估标签平均反而差 0.003。
+\end{qa}
+
+\begin{qa}{模拟量化和真正的 INT8 差在哪里？}
+我们的模拟只量化卷积和线性层的输入和权重；ONNX Runtime 还会量化残差加法、池化和卷积输出。所以真实 INT8 掉 0.005，模拟掉 0.002。手机和电脑的 INT8 输出逐位相同，所以手机精度就是 0.9176。
+\end{qa}
+
+\begin{qa}{为什么选 xresnet1d101？}
+它是 PTB-XL 基准在 71 标签任务上最好的模型，我们复现出 0.9249（论文 0.925），说明流程可靠，量化结论建立在一个强基线上。
+\end{qa}
+
+\begin{qa}{0.005 的 AUROC 差别在临床上有意义吗？}
+单看数值很小，我们不做临床安全性的结论。项目的意义在于评估方法：平均分会掩盖分组差异，而且差异在微调后才出现，所以评估压缩医疗模型时应当报告分组结果。
+\end{qa}
+
+\begin{qa}{结果能推广到其他数据吗？}
+不一定。只有一个模型、一个数据集，数据来自一家德国机构 1989--1996 年。方法（分组 + 配对 bootstrap）可以直接用到其他长尾多标签任务。
+\end{qa}
+
+\begin{qa}{为什么 8 线程不比 4 线程快多少？}
+骁龙 630 是两个 4 核簇，第二个簇频率更低；模型小，并行收益有限。8 线程只快 12\%。
+\end{qa}
+
+\begin{qa}{这个项目新在哪里？}
+据我们所知，第一次在多标签 ECG 基准上按标签频率分组、带置信区间地测量量化的影响；发现风险不在 PTQ 而在量化感知微调；并且把 INT8 模型部署到低端手机，验证输出与电脑一致。
+\end{qa}
+
+%=====================================================================
+\section{交付物与时间线}\label{sec:deliver}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+时间 & 事项 \\
+\midrule
+11/19 & Proposal 已交 \\
+12/2 23:59 & 队长填展示时间报名表 \\
+12/3--12/7 & 队长获得 Gathertown 编辑权限 \\
+\textbf{12/8 17:00} & 海报：PNG 传 Gathertown（Image 和 Preview image 两栏都传，点 Save），确认显示正常后，PDF 交 Canvas \\
+\textbf{12/9} & Gathertown 线上展示：讲 5 分钟 + 问答 5 分钟，超时扣分；提前 15 分钟上线 \\
+\textbf{12/15 23:59} & 最终报告：IEEE 格式，正文 4--6 页（不含参考文献），至少 3 张图；必须有 \textbf{Code Availability} 节写 GitHub 链接，否则 Experimentation 和 Results 两项不给分；要有 Group Members Roles 和未来方向 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{现有文件：}
+\begin{itemize}
+  \item 海报：\texttt{poster/poster.pdf}，Gathertown 用 \texttt{poster/poster\_gathertown.png}（4800$\times$3600）。
+  \item 展示幻灯片（每页附英文讲稿，约 4 分 15 秒）：\newline \url{https://claude.ai/artifact/BUxVnhVNvjx2amcwJ4j12c}
+  \item 报告初稿：\texttt{report/report.pdf}（目前是 CVPR 风格，需要改成 IEEE 格式并补 Code Availability、Group Members Roles）。
+\end{itemize}
+
+\textbf{待办：}确认 QAT 补充实验是否要做（海报和幻灯片里都写了）；和 Zicong 确认分工；报告改 IEEE 格式；海报的最新改动还没提交到 git。
+
+%=====================================================================
+\appendix
+\section{术语表}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+术语 & 含义 \\
+\midrule
+ECG & 心电图；本项目用 12 导联、10 秒、100 Hz \\
+SCP-ECG 语句 & PTB-XL 的标签体系，71 个诊断/形态/节律语句 \\
+多标签分类 & 每条记录可以同时有多个标签，每个标签独立预测 \\
+AUROC & ROC 曲线下面积；随机阳性得分高于随机阴性的概率 \\
+Macro AUROC & 所有标签 AUROC 的简单平均 \\
+可评估（evaluable） & 测试集阳性 $\geq$ 10 的标签 \\
+$\Delta_j$ & 标签 $j$ 的 AUROC 下降：FP32 减量化后 \\
+$\G$ & 罕见组平均下降减常见组平均下降；$>0$ 表示罕见标签损失更多 \\
+FP32 / INT8 & 32 位浮点 / 8 位整数 \\
+W$x$A$y$ & 权重 $x$ 位、激活 $y$ 位 \\
+PTQ & 训练后量化，不再训练 \\
+QAT & 量化感知训练，训练时模拟量化 \\
+STE & 直通估计：反向传播时把 round 的导数当作 1 \\
+LSQ & 可学习步长的量化 \\
+Per-channel / per-tensor & 每个通道一个步长 / 整个张量一个步长 \\
+BN folding & 把 BatchNorm 合并进相邻的线性层 \\
+Fake quantization & 用浮点模拟量化再反量化 \\
+配对 bootstrap & 两个模型在同一批重抽样本上比较，得到差值的区间 \\
+Youden 指数 & 灵敏度 + 特异度 $-1$，用来选阈值 \\
+QDQ & ONNX 里用 Quantize/Dequantize 节点表示量化的格式 \\
+ONNX Runtime & 微软的跨平台推理引擎，本项目用它做 INT8 推理 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{参考文献}
+\begin{enumerate}[label={[\arabic*]},leftmargin=2.2em]\small
+  \item P. Wagner et al. PTB-XL, a large publicly available electrocardiography dataset. \emph{Scientific Data} 7:154, 2020.
+  \item N. Strodthoff et al. Deep learning for ECG analysis: benchmarks and insights from PTB-XL. \emph{IEEE JBHI} 25(5), 2021.
+  \item S. Hooker et al. What do compressed deep neural networks forget? arXiv:1911.05248, 2019.
+  \item S. Hooker et al. Characterising bias in compressed models. arXiv:2010.03058, 2020.
+  \item B. Jacob et al. Quantization and training of neural networks for efficient integer-arithmetic-only inference. \emph{CVPR}, 2018.
+  \item M. Nagel et al. A white paper on neural network quantization. arXiv:2106.08295, 2021.
+  \item Y. Bengio, N. Léonard, A. Courville. Estimating or propagating gradients through stochastic neurons. arXiv:1308.3432, 2013.
+  \item S. K. Esser et al. Learned step size quantization. \emph{ICLR}, 2020.
+  \item Y. Cui et al. Class-balanced loss based on effective number of samples. \emph{CVPR}, 2019.
+  \item T. M. Ingolfsson et al. ECG-TCN: wearable cardiac arrhythmia detection with a temporal convolutional network. arXiv:2103.13740, 2021.
+  \item P. Busia et al. A tiny transformer for low-power arrhythmia classification on microcontrollers. \emph{IEEE TBioCAS}, 2024.
+  \item R. Gokul et al. Hybrid and advanced convolution techniques for highly accurate, reliable and automated ECG classification. \emph{Scientific Reports} 16:26401, 2026.
+  \item A. Y. Hannun et al. Cardiologist-level arrhythmia detection and classification in ambulatory electrocardiograms using a deep neural network. \emph{Nature Medicine} 25:65--69, 2019.
+  \item ONNX Runtime. \url{https://onnxruntime.ai}.
+\end{enumerate}
+
+\end{document}

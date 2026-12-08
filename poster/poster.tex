@@ -1,5 +1,7 @@
-% Poster, ELEC/COMP 576 final project. 48 x 36 in, landscape, three columns.
+% Poster, ELEC/COMP 576 final project. 48 x 36 in, landscape, three columns; presented on screen in Gathertown.
 % Build: python poster/make_figs.py  (figures from report/data.json), then  latexmk -pdf poster.tex
+% Sections follow the course poster rubric (Abstract, Background/Motivation, Experimentation/Model, Results,
+% Conclusion, References); each section heading states its claim, with the rubric name as a small tag above.
 % Every number here is taken from report/report.tex (three-seed means, 95% paired bootstrap intervals).
 \RequirePackage{fix-cm}
 \documentclass{article}
@@ -38,34 +40,32 @@
             pdfauthor={Jiaxuan Wen, Zicong Zhang}}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{0.32in}
-\setlist{nosep,leftmargin=1.1em,itemsep=0.16in,topsep=0pt}
+\setlength{\parskip}{0.3in}
+\setlist{nosep,leftmargin=1.0em,itemsep=0.18in,topsep=0pt,after=\vspace{0.22in}}
 \setlength{\tabcolsep}{0.16in}
 \setlength{\fboxsep}{0pt}
 
 % ------------------------------------------------------------------ sizes and building blocks
-\newcommand{\body}{\fontsize{33}{43}\selectfont\RaggedRight\hyphenpenalty=10000\exhyphenpenalty=10000\relax}
+\newcommand{\body}{\fontsize{32}{41}\selectfont\RaggedRight\hyphenpenalty=10000\exhyphenpenalty=10000\relax}
 \newcommand{\smalltxt}{\fontsize{27}{34}\selectfont}
-\newcommand{\sect}[1]{%
-  \par\vspace{0.62in}%
-  {\color{navy}\fontsize{54}{63}\selectfont\bfseries #1\par}\vspace{0.14in}%
-  {\color{low}\rule{2.4in}{0.1in}}\par\vspace{0.06in}}
-\newcommand{\firstsect}[1]{%
-  {\color{navy}\fontsize{54}{63}\selectfont\bfseries #1\par}\vspace{0.14in}%
-  {\color{low}\rule{2.4in}{0.1in}}\par\vspace{0.06in}}
+% rubric section name, small and spaced, above the claim heading
+\newcommand{\tagline}[1]{{\color{low}\fontsize{28}{32}\selectfont\bfseries\textls[150]{\MakeUppercase{#1}}\par}\vspace{0.1in}}
+\newcommand{\heading}[1]{{\color{navy}\fontsize{52}{61}\selectfont\bfseries #1\par}\vspace{0.16in}%
+  {\color{low}\rule{2.4in}{0.1in}}\par\vspace{0.04in}}
+\newcommand{\sect}[2]{\par\vspace{0.6in}\tagline{#1}\heading{#2}}
+\newcommand{\firstsect}[2]{\tagline{#1}\heading{#2}}
 \newcommand{\figcap}[1]{\par\vspace{-0.12in}{\smalltxt\color{ink2}#1\par}}
-\newcommand{\ci}[2]{\,{\color{ink2}[$#1$,\,$#2$]}}
 % a tinted call-out box
 \newcommand{\callout}[1]{%
-  \par\noindent\colorbox{tint}{\begin{minipage}{\linewidth}\vspace{0.38in}%
+  \par\noindent\colorbox{tint}{\begin{minipage}{\linewidth}\vspace{0.4in}%
   \hspace*{0.45in}\begin{minipage}{\dimexpr\linewidth-0.9in}\setlength{\parskip}{0.2in}#1\end{minipage}%
-  \vspace{0.38in}\end{minipage}}\par}
+  \vspace{0.4in}\end{minipage}}\par}
 % a headline number with a label under it
 \newcommand{\stat}[4]{% value, interval, label line 1, label line 2
   \begin{minipage}[t]{\linewidth}\centering
-    {\color{navy}\fontsize{100}{104}\selectfont\bfseries #1\par}\vspace{0.08in}
-    {\fontsize{28}{34}\selectfont\color{ink2}#2\par}\vspace{0.2in}
-    {\fontsize{32}{40}\selectfont #3\par #4\par}
+    {\color{navy}\fontsize{96}{100}\selectfont\bfseries #1\par}\vspace{0.08in}
+    {\fontsize{28}{34}\selectfont\color{ink2}#2\par}\vspace{0.18in}
+    {\fontsize{31}{39}\selectfont #3\par #4\par}
   \end{minipage}}
 \newcommand{\G}{G}
 \newcommand{\bminus}{\textendash}
@@ -74,27 +74,26 @@
 \newcommand{\colA}{1.0in}   \newcommand{\wA}{13.7in}
 \newcommand{\colB}{15.6in}  \newcommand{\wB}{16.8in}
 \newcommand{\colC}{33.3in}  \newcommand{\wC}{13.7in}
-\newcommand{\coltop}{6.85in}
+\newcommand{\coltop}{6.75in}
 \newcommand{\bandh}{6.1in}
 
 \begin{document}
 % the method diagram, built before the page picture (tikzpictures should not nest)
 \newsavebox{\pipeline}
 \sbox{\pipeline}{\begin{tikzpicture}[x=1in,y=1in,
-    box/.style={fill=tint,rounded corners=0.18in,inner xsep=0.3in,inner ysep=0.26in,
+    box/.style={fill=tint,rounded corners=0.18in,inner xsep=0.3in,inner ysep=0.24in,
                 align=flush center,font=\fontsize{29}{36}\selectfont,text width=#1},
     arr/.style={-{Latex[length=0.36in,width=0.3in]},line width=0.08in,color=ink2}]
-  \node[box=13.1in,anchor=north west] (fp) at (0,0)
-       {\textbf{FP32 xresnet1d101} [2], 3 seeds\\macro AUROC 0.9249 (published 0.925)};
-  \node[box=6.0in,anchor=north west] (ptq) at ($(fp.south west)+(0,-0.75)$)
-       {\textbf{PTQ}\\weights 8 / 4 / 2 bit,\\per channel, MSE range;\\activations 8 bit};
-  \node[box=6.0in,anchor=north east] (qat) at ($(fp.south east)+(0,-0.75)$)
-       {\textbf{QAT at 4 bit}\\LSQ step sizes [5], 10 epochs;\\loss standard or\\class-balanced [6]};
-  \node[box=13.1in,anchor=north] (g) at ($(fp.south |- ptq.south)+(0,-0.75)$)
-       {AUROC drop $\Delta$ per label on the test fold\\[0.14in]
-        \mbox{\fontsize{34}{42}\selectfont$\G = \overline{\Delta}_{\mathrm{low}} - \overline{\Delta}_{\mathrm{high}}$}
-        \quad ($\G>0$: rare labels lose more)\\[0.14in]
-        95\% CI: 2,000 paired bootstrap resamples\\of the test records};
+  \node[box=16.2in,anchor=north west] (fp) at (0,0)
+       {\textbf{Train FP32 xresnet1d101} [2], 3 seeds: macro AUROC 0.9249 (published 0.925)};
+  \node[box=7.55in,anchor=north west] (ptq) at ($(fp.south west)+(0,-0.7)$)
+       {\textbf{Post-training quantization (PTQ)}\\weights 8, 4 or 2 bit per channel;\\activations 8 bit; no retraining};
+  \node[box=7.55in,anchor=north east] (qat) at ($(fp.south east)+(0,-0.7)$)
+       {\textbf{Quantization-aware training (QAT)}\\4-bit weights, LSQ [5], 10 epochs;\\standard or class-balanced loss [6]};
+  \node[box=16.2in,anchor=north] (g) at ($(fp.south |- ptq.south)+(0,-0.7)$)
+       {AUROC drop $\Delta$ per label on the test fold, then
+        \mbox{\fontsize{34}{42}\selectfont\;$\G = \overline{\Delta}_{\mathrm{low}} - \overline{\Delta}_{\mathrm{high}}$}\\[0.1in]
+        95\% CI from 2,000 paired bootstrap resamples of the test records};
   \draw[arr] (fp.south -| ptq.north) -- (ptq.north);
   \draw[arr] (fp.south -| qat.north) -- (qat.north);
   \draw[arr] (ptq.south) -- (ptq.south |- g.north);
@@ -103,7 +102,7 @@
 
 \begin{tikzpicture}[remember picture,overlay]
 
-% ================================================================= header band: question, then the answer
+% ================================================================= top bar: title, answer, names
 \fill[navy] (current page.north west) rectangle ($(current page.north east)+(0,-\bandh)$);
 % a faint ECG trace along the bottom of the band
 \begin{scope}[shift={($(current page.north west)+(27.0in,-5.45in)$)},x=1in,y=0.75in]
@@ -123,7 +122,7 @@
    shifts it back only by hurting common ones.\par
    \vspace{0.32in}
    \fontsize{34}{42}\selectfont\color{white!78!navy}Jiaxuan Wen \;\textperiodcentered\; Zicong Zhang
-   \qquad Rice University, ELEC/COMP 576, Fall 2026};
+   \qquad Rice University \qquad ELEC/COMP 576, Fall 2026};
 % QR code to the repository
 \node[anchor=north east,fill=white,inner sep=0.22in,rounded corners=0.12in] (qr)
   at ($(current page.north east)+(-1.0in,-0.75in)$)
@@ -131,52 +130,75 @@
 \node[anchor=north,text=white!85!navy,align=flush center,inner sep=0,font=\fontsize{26}{32}\selectfont]
   at ($(qr.south)+(0,-0.25in)$) {Report, code, data};
 
-% ================================================================= left column: why, data, metric
+% ================================================================= left column: abstract, background
 \node[anchor=north west,inner sep=0,text width=\wA] at ($(current page.north west)+(\colA,-\coltop)$) {\body
-\firstsect{Macro AUROC can hide a loss on rare labels}
-ECG models on phones run at 8 bits or fewer and are judged by macro AUROC. In image models, compression
-hurts rare examples most [3,\,4].
+\callout{\tagline{Abstract}
+{\fontsize{31}{40}\selectfont
+Heart-signal (ECG) classifiers are compressed to run on phones and wearables, and the compressed model is
+usually judged by one average score. We asked whether that average hides failures on rare heart
+conditions. On a public dataset of 21,799 recordings with 71 labels, we trained a standard ECG network, compressed it to 8, 4
+and 2 bits, and measured how much more accuracy rare labels lose than common ones. At 8 and 4 bits they
+lose no more. Retraining the compressed model recovers common labels but not rare ones, and reweighting
+toward rare labels helps them only by hurting common ones. The 8-bit model runs in 25\,ms on a low-cost
+phone.\par}}
 
-\callout{\fontsize{37}{47}\selectfont\color{navy}\textbf{When quantization barely changes macro AUROC, do
-rare ECG labels lose more than common ones?}}
+\sect{Background \& Motivation}{Macro AUROC can hide a loss on rare labels}
+\begin{itemize}
+  \item \textbf{Why compress:} on-device ECG models keep data private and work offline, but need 8 bits
+        or fewer to fit wearables [8,\,9].
+  \item \textbf{The gap:} quantized ECG models are reported by overall accuracy on a few common classes
+        [8--10], yet in image models compression hurts rare examples most [3,\,4]. Nobody had measured
+        this on a multi-label ECG benchmark.
+  \item \textbf{Why it matters:} a rare diagnosis the compressed model misses is invisible in macro AUROC.
+\end{itemize}
 
-\sect{37 of 71 ECG labels are rare}
+\textbf{Dataset:} PTB-XL [1], 21,799 ten-second 12-lead ECGs from 18,869 patients, 71 labels,
+official patient-disjoint split.
+
 \includegraphics[width=\linewidth]{figs/labels.pdf}\par
-PTB-XL [1]: 21,799 ten-second 12-lead ECGs. A label is scored only with $\geq$10 test positives.
-
-\vspace{0.1in}{\fontsize{28}{36}\selectfont\begingroup\setlength{\tabcolsep}{0.3in}
+\vspace{0.05in}{\fontsize{28}{36}\selectfont\begingroup\setlength{\tabcolsep}{0.3in}
 \begin{tabular}{@{}lrrr@{}}
   \toprule
-  Group & Train positives & Labels & Scored \\
+  Group & Train positives & Labels & Scored* \\
   \midrule
   {\color{low}\rule{0.24in}{0.24in}}\, Low  & under 200 & 37 & \textbf{15} \\
   {\color{mid}\rule{0.24in}{0.24in}}\, Mid  & 200--999  & 24 & 24 \\
   {\color{high}\rule{0.24in}{0.24in}}\, High & 1,000+   & 10 & 10 \\
   \bottomrule
 \end{tabular}\par\endgroup}
-
-\sect{$\G$: how much more rare labels lose}
-\usebox{\pipeline}\par
+\vspace{0.15in}
+{\smalltxt\color{ink2}*AUROC is only scored for labels with $\geq$10 test positives.\par}
 };
 
-% ================================================================= middle column: the result
+% ================================================================= middle column: experiments, results
 \node[anchor=north west,inner sep=0,text width=\wB] at ($(current page.north west)+(\colB,-\coltop)$) {\body
-\firstsect{PTQ spares rare labels; standard QAT does not}
-\vspace{0.15in}
-\begin{minipage}[t]{0.47\linewidth}\stat{\bminus0.002}{[$-0.008$, $+0.003$]}{$\G$ after 4-bit PTQ:}{rare labels lose no more}\end{minipage}\hfill
+\firstsect{Experimentation \& Model}{Three seeds, three bit widths, two QAT losses}
+\textbf{Data:} 100\,Hz signals, one global mean and standard deviation; training on random 2.5\,s crops,
+testing on 7 overlapping windows per record (maximum score).
+
+\vspace{0.1in}\usebox{\pipeline}\par
+
+\textbf{What did not work, or surprised us:}
+\begin{itemize}
+  \item 2-bit PTQ collapses: macro AUROC falls from 0.925 to 0.79.
+  \item QAT barely beats PTQ (macro drop 0.0052 vs.\ 0.0060, not significant; worse on one seed).
+  \item The real INT8 model lost 0.005 AUROC, our simulation only 0.002: the runtime also rounds
+        additions and pooling.
+  \item 4 of the 11 predictions we committed before the experiments failed.
+\end{itemize}
+
+\sect{Results}{PTQ spares rare labels; standard QAT does not}
+\vspace{0.05in}
+\begin{minipage}[t]{0.47\linewidth}\stat{\bminus0.002}{[$-0.008$, $+0.003$]}{rare-label gap $\G$, 4-bit PTQ:}{rare labels lose no more}\end{minipage}\hfill
 \begin{minipage}[t]{0.47\linewidth}\stat{3\texttimes}{0.0076 vs.\ 0.0025}{rare vs.\ common AUROC drop}{after standard 4-bit QAT}\end{minipage}\par
-\vspace{0.3in}
-{\color{rule}\rule{\linewidth}{0.03in}}\par
+\vspace{0.2in}
 \includegraphics[width=\linewidth]{figs/drops.pdf}
-\figcap{\textbf{(a)} AUROC drop per frequency group vs.\ FP32; three seeds, 95\% CI.}
-\vspace{0.15in}
-\includegraphics[width=\linewidth]{figs/gap.pdf}
-\figcap{\textbf{(b)} Rare-label gap $\G$; above 0, rare labels lose more. Hollow: single seeds.}
+\figcap{AUROC drop per frequency group vs.\ FP32; three seeds, 95\% CI.}
 };
 
-% ================================================================= right column: balancing, phone, advice
+% ================================================================= right column: results, conclusion
 \node[anchor=north west,inner sep=0,text width=\wC] at ($(current page.north west)+(\colC,-\coltop)$) {\body
-\firstsect{Balancing helps rare labels by hurting common ones}
+\firstsect{Results}{Balancing helps rare labels by hurting common ones}
 \includegraphics[width=\linewidth]{figs/balance.pdf}
 \figcap{AUROC kept by class-balanced over standard QAT, per label; bars: group means.}
 \begin{itemize}
@@ -184,33 +206,36 @@ PTB-XL [1]: 21,799 ten-second 12-lead ECGs. A label is scored only with $\geq$10
   \item All 10 common labels get worse.
 \end{itemize}
 
-\sect{INT8 runs in 25\,ms on a low-cost phone}
+\sect{Results}{INT8 runs in 25\,ms on a low-cost phone}
 Sonim XP8800, 8$\times$Cortex-A53, ONNX Runtime [7]; outputs bit-identical to the PC.
 
 \includegraphics[width=\linewidth]{figs/latency.pdf}\par
 
-\sect{Report group-level drops}
-\begin{enumerate}[leftmargin=1.2em]
-  \item Check the groups again after fine-tuning.
-  \item Show the drops behind $\G$: a smaller gap can come from hurting common labels.
-  \item Test the deployed model: real INT8 lost 0.005 AUROC, our simulation 0.002.
-\end{enumerate}
-\vspace{0.3in}
-{\smalltxt\color{ink2}11 predictions committed before the experiments; 7 held. One model, one dataset;
-intervals cover test-set sampling, not training runs.\par}
+\sect{Conclusion}{Macro AUROC is not enough}
+\begin{itemize}
+  \item Rounding alone (PTQ) did not hurt rare labels. Fine-tuning with an unweighted loss did, because
+        the frequent labels dominate the loss.
+  \item Report the group drops behind $\G$, and test the deployed model, not only the simulation.
+  \item \textbf{Before the final report:} rerun QAT with a gentler schedule to see whether the rare-label
+        gap persists.
+\end{itemize}
 };
 
-% ================================================================= footer
-\draw[rule,line width=0.03in] ($(current page.south west)+(1.0in,1.85in)$) -- ($(current page.south east)+(-1.0in,1.85in)$);
+% ================================================================= references
+\draw[rule,line width=0.03in] ($(current page.south west)+(1.0in,1.95in)$) -- ($(current page.south east)+(-1.0in,1.95in)$);
 \node[anchor=north west,text width=46in,inner sep=0,align=flush left,text=ink2,font=\fontsize{22}{28}\selectfont]
-  at ($(current page.south west)+(1.0in,1.6in)$)
-  {[1] Wagner et al., PTB-XL, a large publicly available electrocardiography dataset, \emph{Sci.\ Data} 2020 (CC BY 4.0). \;
+  at ($(current page.south west)+(1.0in,1.72in)$)
+  {\textbf{\color{ink}References} \;
+   [1] Wagner et al., PTB-XL, a large publicly available electrocardiography dataset, \emph{Sci.\ Data} 2020. \;
    [2] Strodthoff et al., Deep learning for ECG analysis: benchmarks and insights from PTB-XL, \emph{IEEE JBHI} 2021. \;
    [3] Hooker et al., What do compressed deep neural networks forget?, arXiv:1911.05248. \;
    [4] Hooker et al., Characterising bias in compressed models, arXiv:2010.03058. \;
    [5] Esser et al., Learned step size quantization, \emph{ICLR} 2020. \;
    [6] Cui et al., Class-balanced loss based on effective number of samples, \emph{CVPR} 2019. \;
-   [7] ONNX Runtime, onnxruntime.ai. \quad
+   [7] ONNX Runtime, onnxruntime.ai. \;
+   [8] Ingolfsson et al., ECG-TCN: wearable cardiac arrhythmia detection with a temporal convolutional network, arXiv:2103.13740. \;
+   [9] Busia et al., A tiny transformer for low-power arrhythmia classification on microcontrollers, \emph{IEEE TBioCAS} 2024. \;
+   [10] Gokul et al., Hybrid and advanced convolution techniques for highly accurate, reliable and automated ECG classification, \emph{Sci.\ Rep.} 2026. \quad
    \textbf{Code:} github.com/FredWen-S/Does-Quantization-Hurt-Rare-ECG-Labels-More};
 \end{tikzpicture}
 \end{document}

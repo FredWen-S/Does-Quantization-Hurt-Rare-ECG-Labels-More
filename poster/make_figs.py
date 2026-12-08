@@ -59,7 +59,7 @@ def fig_labels():
     ev = np.array(D["evaluable"])
     order = np.argsort(-tr)
     x = np.arange(len(tr))
-    fig, ax = plt.subplots(figsize=(12.6, 5.4))
+    fig, ax = plt.subplots(figsize=(12.6, 5.6))
     for k in ("high", "mid", "low"):
         for evaluable in (True, False):
             m = (grp[order] == k) & (ev[order] == evaluable)
@@ -76,7 +76,9 @@ def fig_labels():
     ax.set_xticks([])
     ax.set_xlabel("71 ECG statements, most to least frequent")
     ax.set_ylabel("Training positives")
-    ax.legend(frameon=False, loc="upper right", handletextpad=0.2, borderaxespad=0.0, labelspacing=0.3)
+    leg = ax.legend(frameon=True, loc="upper right", handletextpad=0.2, borderaxespad=0.0, labelspacing=0.3,
+                    facecolor="white", edgecolor="none", framealpha=1.0, borderpad=0.3)
+    leg.set_zorder(5)
     grid(ax)
     fig.savefig(OUT / "labels.pdf")
     plt.close(fig)
@@ -88,7 +90,7 @@ CONFIGS = [("w8a8", "PTQ W8A8"), ("w4a8", "PTQ W4A8"), ("std", "QAT W4A8\nstanda
 
 
 def fig_drops():
-    fig, ax = plt.subplots(figsize=(15.6, 9.2))
+    fig, ax = plt.subplots(figsize=(15.6, 6.2))
     off = {"low": -0.2, "mid": 0.0, "high": 0.2}
     for i, (c, _) in enumerate(CONFIGS):
         for k in ("low", "mid", "high"):
@@ -100,14 +102,15 @@ def fig_drops():
     ax.set_xticks(range(len(CONFIGS)), [n for _, n in CONFIGS])
     ax.set_xlim(-0.5, 3.5)
     ax.set_ylabel(r"AUROC drop vs.\ FP32")
-    ax.set_ylim(-0.0065, 0.0215)
+    ax.set_ylim(-0.0065, 0.0250)
+    ax.set_yticks(np.arange(-0.005, 0.0201, 0.005))
     # the two things the reader should see, written on the plot
     lo = Q["std.drop_low"]["mean"]
-    ax.annotate("rare labels\nnot repaired", xy=(1.74, lo), xytext=(1.62, 0.0158), ha="right", va="center",
+    ax.annotate("rare labels\nnot repaired", xy=(1.74, lo), xytext=(1.62, 0.0175), ha="right", va="center",
                 color=INK, fontsize=27, arrowprops=dict(arrowstyle="-|>", color=INK2, lw=2, mutation_scale=28,
                                                         shrinkA=4, shrinkB=14))
     mid = Q["bal.drop_mid"]["mean"]
-    ax.annotate("common labels\npay instead", xy=(2.95, mid), xytext=(2.68, 0.0158), ha="right", va="center",
+    ax.annotate("common labels\npay instead", xy=(2.95, mid), xytext=(2.68, 0.0175), ha="right", va="center",
                 color=INK, fontsize=27, arrowprops=dict(arrowstyle="-|>", color=INK2, lw=2, mutation_scale=28,
                                                         shrinkA=4, shrinkB=14))
     ax.legend(frameon=False, loc="upper left", ncol=3, handletextpad=0.1, columnspacing=1.0,
@@ -148,7 +151,7 @@ def fig_balance():
     grp = np.array(D["group"])
     ev = np.array(D["evaluable"])
     gain = np.array(D["per_label_drop_seedmean"]["std"]) - np.array(D["per_label_drop_seedmean"]["bal"])
-    fig, ax = plt.subplots(figsize=(12.6, 5.6))
+    fig, ax = plt.subplots(figsize=(12.6, 5.7))
     for k in ("low", "mid", "high"):
         m = (grp == k) & ev
         ax.scatter(tr[m], gain[m], s=170, marker=MARK[k], color=COL[k], edgecolors="white",
@@ -169,7 +172,7 @@ def fig_balance():
 def fig_latency():
     lat = {(r["model"], r["threads"]): r["median_ms"] for r in D["phone_s0"]["latency"] if r["spin"] == 1}
     threads = [1, 4, 8]
-    fig, ax = plt.subplots(figsize=(12.6, 4.2))
+    fig, ax = plt.subplots(figsize=(12.6, 3.9))
     y = np.arange(len(threads))[::-1]
     h = 0.36
     for dy, m, col, name in [(h / 2 + 0.02, "fp32", GRAY, "FP32"), (-h / 2 - 0.02, "int8", COL["low"], "INT8")]:
