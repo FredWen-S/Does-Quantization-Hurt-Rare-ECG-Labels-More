@@ -1,26 +1,21 @@
-% Final report, ELEC/COMP 576. CVPR-like two-column layout (10pt Times, 6.875 x 8.875 in text block,
-% 0.3125 in column gap) built on article.cls, so it compiles without the official cvpr.sty.
-% Build: latexmk -pdf report.tex   (figures: report/figs/*.pdf from report/make_figs.py)
-\documentclass[10pt,twocolumn,letterpaper]{article}
+% Final report, ELEC/COMP 576 (Rice, Fall 2026). IEEE conference format (IEEEtran.cls, as required by the
+% course rubric): 4-6 pages excluding references, at least three figures, Code Availability and Group Member
+% Roles sections. Build: latexmk -pdf report.tex   (figures: report/figs/*.pdf from report/make_figs.py)
+\documentclass[conference,letterpaper]{IEEEtran}
 
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{newtxtext,newtxmath}
-\usepackage[textwidth=6.875in,textheight=8.875in,columnsep=0.3125in,top=1in,centering]{geometry}
 \usepackage{microtype}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{amsmath}
 \usepackage{enumitem}
-\usepackage[compact]{titlesec}
-\usepackage[font=small,labelfont=bf,skip=4pt]{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
 \usepackage[hidelinks]{hyperref}
 \usepackage{xcolor}
 
-\titleformat{\section}{\normalfont\large\bfseries}{\thesection.}{0.5em}{}
-\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection.}{0.5em}{}
-\titlespacing*{\section}{0pt}{1.6ex}{0.8ex}
-\titlespacing*{\subsection}{0pt}{1.2ex}{0.5ex}
 \setlist{nosep,leftmargin=1.2em}
 \setlength{\tabcolsep}{4pt}
 
@@ -28,21 +23,17 @@
 \newcommand{\etal}{et~al.}
 \newcommand{\pmci}[2]{\,[#1,\,#2]}
 \newcommand{\cs}[3]{\begin{tabular}[t]{@{}c@{}}$#1$\\[-0.3ex]{\scriptsize$[#2,\,#3]$}\end{tabular}}
+\newcommand{\repo}{\url{https://github.com/FredWen-S/Does-Quantization-Hurt-Rare-ECG-Labels-More}}
 
 \hypersetup{pdftitle={Does Quantization Hurt Rare ECG Labels More?},
             pdfauthor={Jiaxuan Wen, Zicong Zhang}}
 
 \begin{document}
 
-\twocolumn[{%
-\begin{center}
-  {\LARGE\bfseries Does Quantization Hurt Rare ECG Labels More?\par}
-  \vspace{1.2ex}
-  {\large Jiaxuan Wen \qquad Zicong Zhang\par}
-  \vspace{0.5ex}
-  {Rice University \;\textperiodcentered\; ELEC/COMP 576, Fall 2026\par}
-  \vspace{2.5ex}
-\end{center}}]
+\title{Does Quantization Hurt Rare ECG Labels More?}
+\author{\IEEEauthorblockN{Jiaxuan Wen \qquad Zicong Zhang}
+\IEEEauthorblockA{Rice University, ELEC/COMP 576 (Fall 2026)}}
+\maketitle
 
 \begin{abstract}
 ECG classifiers are quantized to 8 bits or fewer to run on phones and wearables, and the quantized model is
@@ -60,13 +51,19 @@ frequent labels. The INT8 model runs bit-exactly on an 8-core Cortex-A53 phone i
 recording, 1.8$\times$ faster than FP32.
 \end{abstract}
 
-\section{Introduction}
+\section{Background and Motivation}
 
 Running ECG models on the device keeps health data on the device and works offline, but phones and
 wearables have little memory and energy, so models are quantized to low-precision integers that cut weight
 memory 4--16$\times$~\cite{jacob2018,nagel2021}. Quantized ECG models are evaluated by overall accuracy or
 macro AUROC~\cite{ingolfsson2021,busia2024,gokul2026}. On image benchmarks, however, compression can
 leave aggregate accuracy almost unchanged while rare, long-tail examples lose the most~\cite{hooker2019,hooker2020}.
+An electrocardiogram (ECG) records the heart's electrical activity; a classifier reads the ten-second
+trace and outputs, for each of many possible findings (``ECG statements'' such as atrial fibrillation or
+a left bundle branch block), a score for how likely it is present. Quantization stores each weight with
+fewer bits, like rounding every number in the model to a coarse grid; it makes the model smaller and
+faster but slightly changes its outputs. AUROC measures how well a score separates records with a finding
+from records without it (1 is perfect, 0.5 is chance), and macro AUROC averages it over all findings.
 ECG labels are strongly long-tailed: in PTB-XL~\cite{wagner2020}, sinus rhythm appears in 13,404
 training records and 17 of the 71 ECG statements in fewer than 50 (Fig.~\ref{fig:labels}). Because macro
 AUROC averages over all labels, a small aggregate change could hide a large loss on a group of rare labels.
@@ -84,7 +81,7 @@ than high-frequency ones? And at 4 bits, does class-balanced QAT reduce that gap
         latency and memory measurements.
 \end{itemize}
 We wrote our predictions down and committed them before each experiment; Sec.~\ref{sec:prereg} scores
-them. Code and results are in our repository.
+them. All code, logs and result files are public (Sec.~\ref{sec:code}).
 
 \section{Related Work}
 
@@ -142,7 +139,35 @@ not $\G$.
   \label{fig:labels}
 \end{figure}
 
-\section{Methods}
+\section{Experimentation and Model}
+
+Fig.~\ref{fig:pipeline} shows the whole pipeline. Every quantized model starts from the same trained FP32
+network, so differences between configurations come from quantization alone, and every model is scored
+with the same per-label metric and the same bootstrap resamples.
+
+\begin{figure*}[t]
+  \centering
+  \resizebox{0.92\textwidth}{!}{%
+  \begin{tikzpicture}[font=\sffamily\small, node distance=4mm and 5mm,
+      box/.style={draw, rounded corners=2pt, align=center, minimum height=8mm, inner sep=3pt, fill=#1},
+      box/.default=white, >={Stealth[length=2mm]}]
+    \node[box=blue!8] (data) {PTB-XL\\21,799 ECGs\\71 labels};
+    \node[box=blue!8, right=of data] (fp) {FP32\\xresnet1d101\\3 seeds};
+    \node[box, right=of fp] (fold) {fold\\BatchNorm};
+    \node[box=orange!12, above right=1mm and 5mm of fold] (ptq) {PTQ\\W8 / W4 / W2, A8};
+    \node[box=orange!12, right=of fold] (qat) {QAT W4A8\\standard / balanced};
+    \node[box=orange!12, below right=1mm and 5mm of fold] (ort) {ONNX Runtime\\INT8};
+    \node[box=green!10, right=8mm of qat] (eval) {per-label\\AUROC drop\\$\to$ group\\drops, $\G$};
+    \node[box=green!10, below=4mm of eval] (phone) {Cortex-A53\\phone: latency,\\bit-exactness};
+    \draw[->] (data) -- (fp); \draw[->] (fp) -- (fold);
+    \draw[->] (fold.north east) -- (ptq.west); \draw[->] (fold) -- (qat); \draw[->] (fold.south east) -- (ort.west);
+    \draw[->] (ptq.east) -- (eval.north west); \draw[->] (qat) -- (eval); \draw[->] (ort.east) -- (eval.south west);
+    \draw[->] (ort.south) |- (phone.west);
+  \end{tikzpicture}}
+  \caption{Experimental pipeline. All quantized variants start from the same trained FP32 network (one per
+  seed) and are scored with the same per-label metric and paired bootstrap resamples.}
+  \label{fig:pipeline}
+\end{figure*}
 
 \subsection{FP32 model}
 We reimplemented xresnet1d101 (1.88\,M parameters) and the benchmark training
@@ -195,6 +220,39 @@ quantized). A C++ runner built with the Android NDK runs it on a Sonim XP8800 ph
 8$\times$Cortex-A53 in two clusters at 2.2 and 1.8\,GHz, Android 10). We check that phone and PC outputs
 agree, then time one 10\,s record (a batch of 7 windows) at 1, 4 and 8 threads: 20 warm-up calls and 200
 timed calls, each model run twice in alternating order with 20\,s cool-downs.
+
+\subsection{What we tried that did not work, and difficulties}
+\label{sec:failed}
+Several things we tried failed or changed the plan. In order of how much they changed the project:
+\begin{itemize}
+  \item \textbf{Per-label confidence intervals for rare labels.} The proposal planned a bootstrap interval
+        for every label. After preprocessing, 15 of the 71 labels have fewer than 5 test positives and one
+        has a single positive, so their AUROCs and intervals are meaningless. We replaced per-label claims
+        with the grouped metric $\G$ and the evaluability rule above.
+  \item \textbf{``Worst ten labels'' as the repair metric.} An early draft judged class balancing by the
+        ten labels that lost the most AUROC. These are selected on the test fold itself, so the metric is
+        biased towards finding an improvement; we replaced it with the low-group mean drop.
+  \item \textbf{2-bit PTQ.} W2A8 collapsed (macro AUROC 0.79). It is kept as a reference point, not as a
+        usable model.
+  \item \textbf{QAT at learning rate $10^{-3}$.} In all six runs validation AUROC first fell below the PTQ
+        starting point (by up to 0.03) and only recovered once the learning rate decayed; standard QAT
+        ended only 0.0008 macro AUROC better than PTQ. This motivated the gentler schedule of
+        Sec.~\ref{sec:gentle}.
+  \item \textbf{Class-balanced QAT as a fix.} It reversed the sign of $\G$, but mostly by making the
+        frequent labels worse (Sec.~\ref{sec:balance}); we report it as a trade-off, not a repair.
+  \item \textbf{ONNX Runtime's default output quantization.} The first INT8 export also quantized the
+        logits to uint8: the 2,198 test records produced only 148 distinct values, which creates ties and
+        distorts AUROC. Excluding the final linear layer's output from quantization fixed it.
+  \item \textbf{``Same predicted label set'' as an agreement check.} Requiring identical thresholded label
+        sets is too strict to compare INT8 with FP32 (our own W8A8 simulation agrees with FP32 on only
+        74.7\% of records); we use it only for phone-versus-PC INT8, where it is 100\%.
+  \item \textbf{Phone benchmark pitfalls.} The first latency run loaded the whole 185\,MB test set and
+        inflated peak memory; Git Bash's path conversion silently broke the \texttt{adb} paths. Disabling
+        ONNX Runtime's spin-waiting, which helped llama.cpp on the same phone in earlier work, doubled
+        latency here.
+  \item \textbf{Dropped from the proposal.} 3-bit weights, a second, smaller model, mixed precision and
+        energy measurements were cut to fit three seeds of every configuration into the time available.
+\end{itemize}
 
 \section{Results}
 
@@ -254,6 +312,7 @@ frequent ones. A plausible mechanism is that fine-tuning with an unweighted loss
 which the frequent labels dominate.
 
 \subsection{Class-balanced QAT redistributes the error}
+\label{sec:balance}
 Class balancing lowers $\G$ on every seed: $\G_\text{std}-\G_\text{bal}=0.0128\pmci{0.0066}{0.0204}$, and
 balanced QAT is the only configuration with a significantly \emph{negative} $\G$. Decomposing the change
 (Table~\ref{tab:balance}), the low group gains $0.0063\pmci{0.0002}{0.0138}$, but the mid and high groups
@@ -319,6 +378,10 @@ treat this check as descriptive.
   \end{tabular}
 \end{table}
 
+\subsection{A gentler QAT schedule}
+\label{sec:gentle}
+% GENTLE-QAT RESULTS GO HERE (results/gentle_qat.md; predictions in results/gentle_qat_predictions.md)
+
 \subsection{INT8 on the phone}
 \label{sec:phone}
 ONNX Runtime's INT8 model (seed 0) reaches 0.9176 test macro AUROC, below the 0.9203 of our W8A8
@@ -383,7 +446,7 @@ interval on $\G$ was narrower, and 2-bit PTQ degraded less.
   \end{tabular}
 \end{table}
 
-\section{Discussion}
+\section{Discussion and Conclusion}
 
 \textbf{Answer to the question.} For post-training quantization of this model at 8 and 4 bits, we find no
 evidence that rare ECG labels lose more than common ones; the upper ends of the intervals rule out a gap larger than
@@ -396,6 +459,11 @@ appears on all three seeds and has the expected mechanism.
 is desirable depends on the clinical cost of each error, but it is not a free fix: a smaller $\G$ can come
 from making the frequent labels worse, so $\G$ should always be reported with the group drops it is made
 of.
+
+\textbf{Against our expectations.} We expected 4-bit PTQ to show the rare-label gap; it did not, and
+the gap appeared only after fine-tuning. We expected class balancing to have an effect too small to
+detect; it had a clear effect, mostly through the frequent labels. Sec.~\ref{sec:prereg} lists all
+predictions.
 
 \textbf{Recommendations.} (1)~Report frequency-grouped AUROC drops with intervals next to macro AUROC when
 evaluating a compressed multi-label model; macro AUROC mixes in labels too rare to evaluate. (2)~Check
@@ -410,15 +478,33 @@ $10^{-3}$, last epoch); in both variants validation AUROC first fell below the P
 recovering, so a gentler schedule might change the standard-vs-PTQ comparison. Activations were kept at 8
 bits throughout.
 
-\section{Conclusion}
+\textbf{Future directions.} (1)~Repeat the analysis on a second architecture and on a second dataset
+with more positives per rare label (e.g.\ a larger hospital cohort), so that more low-frequency labels
+become evaluable. (2)~Use seeds as a random factor (at least 10) to give intervals that include training
+variability. (3)~Try QAT objectives that protect rare labels without taking accuracy from frequent ones,
+for example distillation from the FP32 model's per-label outputs instead of reweighting. (4)~Measure
+energy per inference on the phone and on a microcontroller.
 
-Low-bit post-training quantization of a strong ECG classifier did not hurt rare labels more than common
+\textbf{Conclusion.} Low-bit post-training quantization of a strong ECG classifier did not hurt rare labels more than common
 ones on PTB-XL. Standard quantization-aware training did tilt the remaining error toward rare labels, and
 class-balanced training tilted it back by taking accuracy from common labels. Aggregate metrics hide both
 effects, so per-group results belong in the evaluation of quantized clinical models. The INT8 model runs
 in 25\,ms on a low-cost phone with outputs identical to the PC.
 
-% TODO before submission: add a short "Contributions" paragraph agreed with Zicong.
+\section{Code Availability}
+\label{sec:code}
+All code, configuration, logs, result files and the scripts that generate every table and figure in this
+report are at\ {\raggedright\repo.\par}\noindent The README lists the commands to reproduce each experiment; the PTB-XL data are
+available from PhysioNet~\cite{wagner2020}.
+
+\section{Group Member Roles}
+% TODO before submission: confirm this split with Zicong (drafted from the proposal's division of work).
+\textbf{Jiaxuan Wen} (team lead): quantization code (BN folding, PTQ with MSE range search, LSQ-based
+QAT), the INT8 ONNX export, the Android C++ benchmark and all phone measurements, the poster and this
+report. \textbf{Zicong Zhang}: PTB-XL preprocessing and label statistics, the FP32 baseline runs,
+class-balanced QAT, and the bootstrap statistics for $\G$. Both members planned the experiments, wrote
+the predictions before each run, and reviewed the results.
+
 
 {\small
 \begin{thebibliography}{99}
