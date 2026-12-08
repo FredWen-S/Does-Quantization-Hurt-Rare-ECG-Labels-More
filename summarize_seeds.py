@@ -21,6 +21,13 @@ from ecgq.data import PTBXL
 
 MODELS = {"w8a8": "ptq/w8a8", "w4a8": "ptq/w4a8", "w2a8": "ptq/w2a8",
           "std": "qat/std_w4a8", "bal": "qat/bal_w4a8"}
+# --gentle: add the max-lr 1e-4 QAT runs (results/gentle_qat_predictions.md)
+GENTLE = {"gstd": "qat/std_w4a8_lr1e-4", "gbal": "qat/bal_w4a8_lr1e-4"}
+COMPARE = ["G_std-G_bal", "low_drop std-bal", "mid_drop bal-std", "high_drop bal-std",
+           "macro_drop w4a8-std", "eval49_drop w4a8-std", "eval49_drop bal-std"]
+COMPARE_GENTLE = ["G_gstd-G_gbal", "low_drop gstd-gbal", "mid_drop gbal-gstd", "high_drop gbal-gstd",
+                  "macro_drop w4a8-gstd", "macro_drop std-gstd", "low_drop std-gstd", "G_std-G_gstd",
+                  "high_drop bal-gbal", "eval49_drop w4a8-gstd", "eval49_drop gbal-gstd"]
 
 
 def quantities(y, P, g, ev):
@@ -43,6 +50,18 @@ def quantities(y, P, g, ev):
         q["macro_drop w4a8-std"] = q["w4a8.macro_drop"] - q["std.macro_drop"]
         q["eval49_drop w4a8-std"] = q["w4a8.eval49_drop"] - q["std.eval49_drop"]
         q["eval49_drop bal-std"] = q["bal.eval49_drop"] - q["std.eval49_drop"]
+        if "gstd" in MODELS:
+            q["G_gstd-G_gbal"] = q["gstd.G"] - q["gbal.G"]
+            q["low_drop gstd-gbal"] = q["gstd.drop_low"] - q["gbal.drop_low"]
+            q["mid_drop gbal-gstd"] = q["gbal.drop_mid"] - q["gstd.drop_mid"]
+            q["high_drop gbal-gstd"] = q["gbal.drop_high"] - q["gstd.drop_high"]
+            q["macro_drop w4a8-gstd"] = q["w4a8.macro_drop"] - q["gstd.macro_drop"]
+            q["macro_drop std-gstd"] = q["std.macro_drop"] - q["gstd.macro_drop"]
+            q["low_drop std-gstd"] = q["std.drop_low"] - q["gstd.drop_low"]
+            q["G_std-G_gstd"] = q["std.G"] - q["gstd.G"]
+            q["high_drop bal-gbal"] = q["bal.drop_high"] - q["gbal.drop_high"]
+            q["eval49_drop w4a8-gstd"] = q["w4a8.eval49_drop"] - q["gstd.eval49_drop"]
+            q["eval49_drop gbal-gstd"] = q["gbal.eval49_drop"] - q["gstd.eval49_drop"]
         for k, v in q.items():
             out.setdefault(k, []).append(float(v))
     return {k: np.array(v) for k, v in out.items()}
@@ -53,8 +72,14 @@ def main():
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--runs", type=Path, nargs="+", required=True)
     ap.add_argument("--n-boot", type=int, default=2000)
-    ap.add_argument("--out", type=Path, default=Path("results/three_seeds"))
+    ap.add_argument("--out", type=Path, default=None,
+                    help="default results/three_seeds, or results/gentle_qat with --gentle")
+    ap.add_argument("--gentle", action="store_true", help="also load the max-lr 1e-4 QAT runs")
     args = ap.parse_args()
+    if args.gentle:
+        MODELS.update(GENTLE)
+    if args.out is None:
+        args.out = Path("results/gentle_qat" if args.gentle else "results/three_seeds")
 
     ds = PTBXL(args.data)
     y = ds.y[ds.idx["test"]]
@@ -108,8 +133,7 @@ def main():
     md += ["", "## Per seed (s0 / s1 / s2)", "", "| config | macro drop | G |", "|---|---|---|"]
     md += [f"| {m} | {seeds(m + '.macro_drop')} | {seeds(m + '.G')} |" for m in MODELS]
     md += ["", "## Comparisons", "", "| quantity | s0 / s1 / s2 | mean | 95% CI |", "|---|---|---|---|"]
-    for k in ["G_std-G_bal", "low_drop std-bal", "mid_drop bal-std", "high_drop bal-std",
-              "macro_drop w4a8-std", "eval49_drop w4a8-std", "eval49_drop bal-std"]:
+    for k in COMPARE + (COMPARE_GENTLE if args.gentle else []):
         q = Q[k]
         md.append(f"| {k} | {' / '.join(f(x) for x in q['per_seed'])} | {f(q['mean'])} | "
                   f"[{f(q['ci95'][0])}, {f(q['ci95'][1])}] |")
