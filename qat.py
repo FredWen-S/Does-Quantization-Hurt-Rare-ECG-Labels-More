@@ -18,6 +18,8 @@ metrics.json (macro AUROC, per-label AUROC, G vs the FP32 run with bootstrap CI)
 Usage:
   python qat.py --run runs/fp32_s0_cpu --data ../data/processed --loss std
   python qat.py --run runs/fp32_s0_cpu --data ../data/processed --loss bal
+  gentler schedule (results/gentle_qat_predictions.md):
+  python qat.py --run runs/fp32_s0_cpu --data ../data/processed --loss std --lr 1e-4 --tag _lr1e-4
 """
 import argparse
 import json
@@ -55,6 +57,7 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--wd", type=float, default=1e-2)
     ap.add_argument("--cap", type=float, default=10.0)
+    ap.add_argument("--tag", default="", help="suffix for the output folder, e.g. _lr1e-4")
     ap.add_argument("--seed", type=int, default=None, help="default: the FP32 run's seed")
     ap.add_argument("--calib", type=int, default=512)
     ap.add_argument("--calib-seed", type=int, default=0)
@@ -72,7 +75,7 @@ def main():
     seed = ck["config"]["seed"] if args.seed is None else args.seed
     torch.manual_seed(seed)
     np.random.seed(seed)
-    out = args.run / "qat" / f"{args.loss}_w{args.bits}a{args.a_bits}"
+    out = args.run / "qat" / f"{args.loss}_w{args.bits}a{args.a_bits}{args.tag}"
     if args.limit:
         out = out.with_name(out.name + f"_smoke{args.limit}")
     out.mkdir(parents=True, exist_ok=True)
