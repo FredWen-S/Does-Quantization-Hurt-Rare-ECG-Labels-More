@@ -380,7 +380,20 @@ treat this check as descriptive.
 
 \subsection{A gentler QAT schedule}
 \label{sec:gentle}
-% GENTLE-QAT RESULTS GO HERE (results/gentle_qat.md; predictions in results/gentle_qat_predictions.md)
+Because validation AUROC dipped early in every QAT run at maximum learning rate $10^{-3}$, we repeated
+both variants on all three seeds with one change, maximum learning rate $10^{-4}$, after committing seven
+new predictions (all seven held; \texttt{results/gentle\_qat\_predictions.md}). The dip disappeared: in none
+of the six runs did any epoch fall below the PTQ starting point. Overall accuracy barely moved. Gentle
+standard QAT has macro drop 0.0041 (vs.\ 0.0052 at $10^{-3}$; difference
+$0.0010\pmci{-0.0026}{0.0042}$) and is still not clearly better than W4A8 PTQ
+($0.0019\pmci{-0.0012}{0.0052}$). The rare-label gap shrinks slightly but does not go away:
+$\G=+0.0038\pmci{-0.0013}{0.0093}$, positive on all three seeds (0.0028, 0.0038, 0.0047), against
+$+0.0051$ at $10^{-3}$ (difference $0.0013\pmci{-0.0021}{0.0050}$) and $-0.0023$ for PTQ. The low-group drop
+fell from 0.0076 to 0.0057, but only on seed 2. Class balancing still flips the sign of $\G$
+($-0.0043\pmci{-0.0089}{-0.0000}$; $\G_\text{std}-\G_\text{bal}=0.0081\pmci{0.0046}{0.0123}$), and at the
+smaller learning rate it costs the high-frequency labels about half as much (high-group drop 0.0044 vs.\
+0.0089). Gentle balanced QAT has the smallest macro drop of any 4-bit model (0.0020). The tilt of standard
+QAT towards frequent labels therefore does not come from the large early steps.
 
 \subsection{INT8 on the phone}
 \label{sec:phone}
@@ -421,7 +434,8 @@ without editing them (Table~\ref{tab:prereg}). Seven held. Of the four that fail
 labels: we expected 4-bit PTQ to hurt them more ($\G>0$), which it did not, and we expected the effect of
 class balancing on $\G$ to be too small to detect, whereas it was clearly significant, partly for a reason
 we had not anticipated (losses on frequent labels). The other two failures were milder than expected: the
-interval on $\G$ was narrower, and 2-bit PTQ degraded less.
+interval on $\G$ was narrower, and 2-bit PTQ degraded less. A second set of seven predictions, written
+before the gentler QAT runs, all held (Sec.~\ref{sec:gentle}).
 
 \begin{table}[t]
   \centering\small
@@ -473,10 +487,10 @@ model itself: ONNX Runtime's INT8 model lost 0.005 macro AUROC where our simulat
 \textbf{Limitations.} One architecture and one dataset (PTB-XL, recorded in one German institution
 1989--1996). Only 15 of 37 low labels are evaluable, and their intervals are wide. Our intervals cover
 test-set sampling for three trained models, not training variability; the per-seed values show that this
-variability is comparable in size to the effects. QAT used one schedule (10 epochs, learning rate
-$10^{-3}$, last epoch); in both variants validation AUROC first fell below the PTQ starting point before
-recovering, so a gentler schedule might change the standard-vs-PTQ comparison. Activations were kept at 8
-bits throughout.
+variability is comparable in size to the effects. QAT used two learning rates ($10^{-3}$ and $10^{-4}$)
+but otherwise one schedule (10 epochs, one-cycle, last epoch); the smaller learning rate removed the early
+dip but left the comparisons with PTQ unchanged within their intervals. Activations were kept at 8 bits
+throughout.
 
 \textbf{Future directions.} (1)~Repeat the analysis on a second architecture and on a second dataset
 with more positives per rare label (e.g.\ a larger hospital cohort), so that more low-frequency labels
