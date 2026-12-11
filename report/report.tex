@@ -514,16 +514,15 @@ in 25\,ms on a low-cost phone with outputs identical to the PC.
 
 \section{Code Availability}
 \label{sec:code}
-All code, configuration, logs, result files and the scripts that generate every table and figure in this
-report are at\ {\raggedright\repo.\par}\noindent The README lists the commands to reproduce each experiment; the PTB-XL data are
+All code, logs, results and the scripts behind every table and figure are at\ {\raggedright\repo.\par}\noindent The README lists the commands to reproduce each experiment; the PTB-XL data are
 available from PhysioNet~\cite{wagner2020}.
 
 \section{Group Member Roles}
-\textbf{Jiaxuan Wen} (team lead): quantization code (BN folding, PTQ with MSE range search, LSQ-based
-QAT), the INT8 ONNX export, the Android C++ benchmark and all phone measurements, the poster and this
-report. \textbf{Zicong Zhang}: PTB-XL preprocessing and label statistics, the FP32 baseline runs,
-class-balanced QAT, and the bootstrap statistics for $\G$. Both members planned the experiments, wrote
-the predictions before each run, and reviewed the results.
+\textbf{Jiaxuan Wen} (team lead, about 65\% of the work): quantization code (PTQ and all QAT variants),
+INT8 export, the Android benchmark and phone measurements, the pre-registered predictions, the poster and
+most of this report. \textbf{Zicong Zhang} (about 35\%): PTB-XL preprocessing and label statistics, the
+FP32 baseline runs, the class-balanced QAT weights, the bootstrap analysis of $\G$ (with Jiaxuan) and the
+report figures. Both planned the experiments and reviewed the results.
 
 
 {\small
