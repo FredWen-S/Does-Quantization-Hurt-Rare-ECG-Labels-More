@@ -22,10 +22,15 @@ with paired bootstrap confidence intervals. The INT8 model is deployed with ONNX
 | PTQ W2A8 | 0.7920 | +0.0684 [+0.0475, +0.0913] |
 | QAT W4A8, standard | 0.9197 | +0.0051 [−0.0010, +0.0120] |
 | QAT W4A8, class-balanced | 0.9192 | −0.0076 [−0.0145, −0.0008] |
+| QAT W4A8, standard, max lr 1e-4 | 0.9208 | +0.0038 [−0.0013, +0.0093] |
+| QAT W4A8, class-balanced, max lr 1e-4 | 0.9229 | −0.0043 [−0.0089, −0.0000] |
 
 - 8- and 4-bit PTQ show no larger loss on rare labels; a clear gap appears only at 2 bits, after collapse.
 - Standard QAT repairs frequent labels but not rare ones (low-group drop 0.0076 [0.0016, 0.0144]).
 - Class-balanced QAT reverses G, but about half of the change comes from losing AUROC on frequent labels.
+- A gentler QAT schedule (max lr 1e-4 instead of 1e-3) removes the early validation dip but leaves the
+  same pattern: standard QAT still tilts toward frequent labels, and balancing still flips G
+  ([`results/gentle_qat.md`](results/gentle_qat.md)).
 - On the phone, INT8 outputs are bit-identical to the PC; one 10 s record takes 25 ms at 4 threads
   (1.77× faster than FP32).
 
@@ -59,7 +64,18 @@ python qat.py --run runs/fp32_s0_cpu --data ../data/processed --loss std
 python qat.py --run runs/fp32_s0_cpu --data ../data/processed --loss bal
 python qat_compare.py --run runs/fp32_s0_cpu --data ../data/processed
 python summarize_seeds.py --data ../data/processed --runs runs/fp32_s0_cpu runs/fp32_s1_cpu runs/fp32_s2_cpu
+
+# gentler QAT (max lr 1e-4), for each seed s0, s1, s2:
+python qat.py --run runs/fp32_s0_cpu --data ../data/processed --loss std --lr 1e-4 --tag _lr1e-4
+python qat.py --run runs/fp32_s0_cpu --data ../data/processed --loss bal --lr 1e-4 --tag _lr1e-4
+python qat_compare.py --run runs/fp32_s0_cpu --data ../data/processed --tag w4a8_lr1e-4
+# then pool all three seeds, including the gentle runs (writes results/gentle_qat.md)
+python summarize_seeds.py --data ../data/processed --runs runs/fp32_s0_cpu runs/fp32_s1_cpu runs/fp32_s2_cpu --gentle
 ```
+
+The FP32, PTQ and standard QAT commands above are shown for seed 0; repeat them with `--seed 1/2` and
+`runs/fp32_s1_cpu`, `runs/fp32_s2_cpu` for the other seeds. The report's tables and figures come from
+`python -m report.make_data --data ../data/processed` and `python report/make_figs.py`, then `latexmk -pdf report.tex` in `report/`.
 
 Phone deployment: see [`deploy/README.md`](deploy/README.md). Trained models and predictions (`runs/`)
 are not in the repository.

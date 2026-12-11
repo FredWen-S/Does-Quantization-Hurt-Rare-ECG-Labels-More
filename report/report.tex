@@ -36,37 +36,40 @@
 \maketitle
 
 \begin{abstract}
-ECG classifiers are quantized to 8 bits or fewer to run on phones and wearables, and the quantized model is
-usually judged by one aggregate score such as macro AUROC. We ask whether that aggregate hides a larger
-loss on rare ECG labels. On PTB-XL (71 ECG statements) we train the benchmark xresnet1d101 with three
-seeds (test macro AUROC 0.9249, published 0.925), quantize it with post-training quantization (PTQ) at 8,
-4 and 2 bits and with standard and class-balanced quantization-aware training (QAT) at 4 bits, and measure
-the rare-label gap $\G$: the mean AUROC drop on low-frequency labels minus that on high-frequency labels,
-with a paired bootstrap interval. PTQ at 8 and 4 bits shows no larger loss on rare labels
-($\G=-0.0008$ and $-0.0023$, both intervals contain 0); a clear gap appears only at 2 bits, after the
-model has collapsed. Standard QAT is the closest case to a hidden gap: it repairs the frequent labels but
-not the rare ones (low-group drop $0.0076\pmci{0.0016}{0.0144}$, $\G=+0.0051\pmci{-0.0010}{0.0120}$).
-Class-balanced QAT reverses the sign of $\G$, but about half of that change comes from losing AUROC on
-frequent labels. The INT8 model runs bit-exactly on an 8-core Cortex-A53 phone in 25\,ms per 10\,s
-recording, 1.8$\times$ faster than FP32.
+Neural networks that read electrocardiograms (ECGs) are compressed to run on phones and wearables, by
+storing every number in the model with only 8 bits or fewer (``quantization''). The compressed model is
+usually judged by one score averaged over all possible findings. We ask whether that average hides a
+larger loss on \emph{rare} findings, such as complete heart block, which have the fewest training examples.
+On PTB-XL, a public set of 21,799 ECGs labeled with 71 findings, we train a standard deep network three
+times (it matches the published accuracy) and compress it in two ways: rounding the trained model to 8, 4
+or 2 bits, and briefly retraining it at 4 bits with either an ordinary loss or one that weights rare
+findings more. We then compare the accuracy lost on rare and on common findings, with confidence
+intervals. Rounding to 8 or 4 bits does not hurt rare findings more; a clear gap appears only at 2 bits,
+where the model fails overall. Ordinary retraining comes closest to a hidden gap: it restores the common
+findings but not the rare ones. Weighting the rare findings removes the gap, but about half of that gain
+is paid for by the common findings. On a low-cost Android phone, the 8-bit model reads a 10\,s ECG in
+25\,ms, 1.8$\times$ faster than the uncompressed model, with outputs identical to a PC.
 \end{abstract}
 
 \section{Background and Motivation}
 
-Running ECG models on the device keeps health data on the device and works offline, but phones and
-wearables have little memory and energy, so models are quantized to low-precision integers that cut weight
-memory 4--16$\times$~\cite{jacob2018,nagel2021}. Quantized ECG models are evaluated by overall accuracy or
-macro AUROC~\cite{ingolfsson2021,busia2024,gokul2026}. On image benchmarks, however, compression can
-leave aggregate accuracy almost unchanged while rare, long-tail examples lose the most~\cite{hooker2019,hooker2020}.
 An electrocardiogram (ECG) records the heart's electrical activity; a classifier reads the ten-second
 trace and outputs, for each of many possible findings (``ECG statements'' such as atrial fibrillation or
-a left bundle branch block), a score for how likely it is present. Quantization stores each weight with
-fewer bits, like rounding every number in the model to a coarse grid; it makes the model smaller and
-faster but slightly changes its outputs. AUROC measures how well a score separates records with a finding
-from records without it (1 is perfect, 0.5 is chance), and macro AUROC averages it over all findings.
+a left bundle branch block), a score for how likely it is present. AUROC measures how well a score
+separates records with a finding from records without it (1 is perfect, 0.5 is chance), and macro AUROC
+averages it over all findings. Running such a model on the device keeps health data on the device and
+works offline, but phones and wearables have little memory and energy, so models are \emph{quantized}:
+each weight is stored with fewer bits, like rounding every number in the model to a coarse grid. This cuts
+weight memory 4--16$\times$~\cite{jacob2018,nagel2021} but slightly changes the outputs. Quantized ECG
+models are evaluated by overall accuracy or macro AUROC~\cite{ingolfsson2021,busia2024,gokul2026}. On
+image benchmarks, however, compression can leave aggregate accuracy almost unchanged while rare, long-tail
+examples lose the most~\cite{hooker2019,hooker2020}.
 ECG labels are strongly long-tailed: in PTB-XL~\cite{wagner2020}, sinus rhythm appears in 13,404
-training records and 17 of the 71 ECG statements in fewer than 50 (Fig.~\ref{fig:labels}). Because macro
-AUROC averages over all labels, a small aggregate change could hide a large loss on a group of rare labels.
+training records and 17 of the 71 ECG statements in fewer than 50 (Fig.~\ref{fig:labels}). Rare does not
+mean unimportant: the rare labels include complete (third-degree) heart block (12 training records),
+Wolff--Parkinson--White pattern and atrial flutter, findings where a miss can delay urgent treatment.
+Because macro AUROC averages over all labels, a small aggregate change could hide a large loss on exactly
+this group.
 
 \textbf{Question.} When quantization barely changes macro AUROC, do low-frequency ECG labels lose more AUROC
 than high-frequency ones? And at 4 bits, does class-balanced QAT reduce that gap?
@@ -255,6 +258,10 @@ Several things we tried failed or changed the plan. In order of how much they ch
 \end{itemize}
 
 \section{Results}
+
+Prior quantized-ECG studies report overall accuracy only~\cite{ingolfsson2021,busia2024,gokul2026}; to our
+knowledge, the results below are the first label-frequency-grouped measurements of quantization loss on a
+multi-label ECG benchmark, with paired intervals, across training seeds, and on a real phone.
 
 \subsection{FP32 baseline}
 Test macro AUROC is 0.9226, 0.9252 and 0.9269 for seeds 0--2 (mean 0.9249), matching the published
